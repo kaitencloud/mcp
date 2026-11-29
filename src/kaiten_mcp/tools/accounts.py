@@ -372,7 +372,9 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             dict[str, Any] | None,
             Field(
                 description="Keys to set, each value replacing the key's whole value; a key set to null "
-                "is removed. Other keys are kept"
+                "is removed. Other keys are kept. Passed alone, Kaiten merges them (26.11.4 or later); "
+                "with a field the instance's PUT carries, they are merged here and written back whole "
+                "with it"
             ),
         ] = None,
         status: Annotated[InstanceStatus | None, Field(description="Operational status")] = None,
@@ -383,9 +385,11 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
     ) -> dict:
         """Change an instance: rename it, change its plan or license version, deploy or migrate it to a zone, renew or
         move its license term, edit metadata keys, or set its status and lifecycle stage. Only what you pass changes.
-        Metadata keys are merged by Kaiten into what it holds (Kaiten 26.11.4 or later); on an older Kaiten they are
-        merged here and written back whole, and the answer notes it. The answer reports what Kaiten now holds: a call that changes nothing says
-        'unchanged'."""
+        Metadata keys changed alone are merged by Kaiten into what it holds (Kaiten 26.11.4 or later). They are merged
+        here and written back whole, which loses a change another caller made in between, when the same call also
+        changes the name, description, plan, license, zone or term (one write, so a refusal changes nothing), or on an
+        older Kaiten; the answer then notes it. The answer reports what Kaiten now holds: a call that changes nothing
+        says 'unchanged'."""
         if license_end and extend_license_days:
             raise ToolError("Pass license_end or extend_license_days, not both.")
         k = sdk.kaiten()
@@ -445,11 +449,17 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             )
 
         notes = []
-        # A PUT replaces the whole instance, metadata included: it restates the metadata as read,
-        # and comes first, so that the merge below is the last word on the keys passed.
         if new != old:
-            await put(cur.metadata or {})
-        if metadata and not await _patch_metadata(cur.slug, metadata):
+            # A PUT replaces the whole instance, metadata included. When one is needed anyway, it
+            # carries the merged metadata too, so that a refusal writes nothing at all.
+            merged = shapes.merge_map(cur.metadata, metadata) if metadata else (cur.metadata or {})
+            await put(merged)
+            if merged != (cur.metadata or {}):
+                notes.append(
+                    "the metadata was read, merged and written back whole with the other fields, so "
+                    "a change another caller made to it in between is lost"
+                )
+        elif metadata and not await _patch_metadata(cur.slug, metadata):
             # A Kaiten before 26.11.4: its PATCH takes no metadata, so merge here what was read and
             # write it back whole.
             merged = shapes.merge_map(cur.metadata, metadata)

@@ -50,7 +50,7 @@ BETA_LISTS = {
     "betaOptOut": "Beta opt-out",
 }
 _BETA_LIST_READ = re.compile(
-    r"""metadata\s*(?:\.\s*|\[\s*['"])(betaAccess|betaOptIn|betaOptOut)\b"""
+    r"""\binstance\s*\.\s*metadata\s*(?:\.\s*|\[\s*['"])(betaAccess|betaOptIn|betaOptOut)\b"""
 )
 
 
