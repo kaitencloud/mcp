@@ -255,3 +255,14 @@ async def test_reading_a_beta_says_which_of_its_lists_are_not_ready():
     out = (await call("kaiten_get_flags", flag="menu-insights")).structured_content
     assert out["beta"]["ready"] is False
     assert out["beta"]["lists"]["betaOptIn"] == "missing"
+
+
+def test_only_the_instance_lists_count_as_beta_reads():
+    # The convention reads the lists on the instance; the same keys on the customer, or on any
+    # other object, are not the beta's lists.
+    from kaiten_mcp.tools.flags import beta_reads
+
+    assert beta_reads([{"rule": INVITED}]) == {"betaAccess"}
+    assert beta_reads([{"rule": "'x' in __kaiten.instance.metadata['betaOptIn']"}]) == {"betaOptIn"}
+    assert beta_reads([{"rule": "'x' in __kaiten.customer.metadata.betaAccess"}]) == set()
+    assert beta_reads([{"rule": "'x' in metadata.betaOptOut"}]) == set()

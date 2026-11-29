@@ -139,16 +139,71 @@ async def test_without_the_merge_a_change_that_changes_nothing_writes_nothing():
 
 
 @pytest.mark.parametrize("merges", [True, False], ids=["merge", "no-merge"])
-async def test_other_fields_and_metadata_change_together(merges):
+async def test_other_fields_and_metadata_go_in_one_put(merges):
+    # A PUT the name needs anyway carries the merged metadata too: one write, no PATCH of the
+    # metadata, whichever Kaiten it is, and the answer says the metadata was written back whole.
     seen, state = tako(merges=merges)
-    out = await update(name="Tako Prod", metadata={"tier": "platinum"}, status="DEGRADED")
+    out = await update(
+        name="Tako Prod", metadata={"tier": "platinum", "owner": None}, status="DEGRADED"
+    )
     puts = sent(seen, "PUT", "instances/tako-prod")
-    # The PUT the name needs restates the metadata as read, and comes before the merge.
-    assert puts[0]["name"] == "Tako Prod" and puts[0]["metadata"] == HELD
-    assert len(puts) == (1 if merges else 2)
-    assert state["metadata"] == {**HELD, "tier": "platinum"}
+    assert len(puts) == 1
+    assert puts[0]["name"] == "Tako Prod"
+    assert puts[0]["metadata"] == {"region": "eu-west", "tier": "platinum"}
+    assert sent(seen, "PATCH", "instances/tako-prod") == [{"status": "DEGRADED"}]
+    assert state["metadata"] == {"region": "eu-west", "tier": "platinum"}
     assert (state["name"], state["status"]) == ("Tako Prod", "DEGRADED")
     assert set(out["changes"]) == {"name", "metadata", "status"}
+    assert any("written back whole with the other fields" in n for n in out["notes"])
+
+
+async def test_other_fields_and_metadata_refused_write_nothing():
+    # Kaiten refuses the metadata, on whichever write carries it: neither the rename nor the
+    # metadata nor the status is applied, and the caller reads Kaiten's refusal.
+    refusal = (
+        422,
+        {
+            "status": 422,
+            "code": "MetadataValidation.Failed",
+            "detail": "metadata does not satisfy the resource schema",
+        },
+    )
+    state = {**INSTANCE, "metadata": dict(HELD)}
+
+    def put(r):
+        body = json.loads(r.content)
+        if body.get("metadata") != HELD:
+            return refusal
+        state.update(name=body["name"], metadata=body["metadata"])
+        return 204, None
+
+    def patch(r):
+        body = json.loads(r.content)
+        if "metadata" in body:
+            return refusal
+        state.update(body)
+        return 204, None
+
+    seen = api(
+        {
+            ("GET", "/instances/tako-prod"): lambda r: json.loads(json.dumps(state)),
+            ("PUT", "/instances/tako-prod"): put,
+            ("PATCH", "/instances/tako-prod"): patch,
+        }
+    )
+    result = await call(
+        "kaiten_update_instance",
+        instance="tako-prod",
+        name="Tako Prod",
+        metadata={"seats": "x"},
+        status="DEGRADED",
+    )
+    assert result.is_error
+    assert "MetadataValidation.Failed" in result.content[0].text
+    assert len(sent(seen, "PUT", "instances/tako-prod")) == 1
+    assert sent(seen, "PATCH", "instances/tako-prod") == []
+    assert (state["name"], state["metadata"]) == (INSTANCE["name"], HELD)
+    assert state.get("status") == INSTANCE.get("status")
 
 
 async def test_a_metadata_refusal_stands_as_kaiten_gave_it():
