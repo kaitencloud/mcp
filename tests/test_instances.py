@@ -4,8 +4,8 @@
 """An instance's metadata, changed key by key.
 
 Driven through a real MCP client and the real SDK, over a mocked Kaiten that holds one instance.
-A Kaiten whose PATCH /instances/{slug} takes metadata merges it on its side; one whose PATCH does
-not refuses the member, and the tool then writes the merged metadata back whole with a PUT.
+A Kaiten whose PATCH /instances/{slug} takes metadata (26.11.4 or later) merges it on its side; an
+older one refuses the member, and the tool then writes the merged metadata back whole with a PUT.
 """
 
 import json
@@ -16,8 +16,8 @@ from test_tools import INSTANCE, call, fresh_client  # noqa: F401  -- fresh_clie
 
 HELD = {"region": "eu-west", "tier": "gold", "owner": "ops"}
 
-# What a Kaiten whose PATCH body has no metadata member answers one: the body's schema refuses
-# it before anything is applied.
+# What a Kaiten before 26.11.4, whose PATCH body has no metadata member, answers one: the body's
+# schema refuses it before anything is applied.
 NO_METADATA_MEMBER = (
     422,
     {

@@ -35,9 +35,10 @@ release carrying [kaitencloud/kaiten#98](https://github.com/kaitencloud/kaiten/p
 - `kaiten_get_ai_history` looks a transaction id up over the pool's whole history, not the last 30 days.
 - `kaiten_update_instance` sends only the metadata keys passed (`null` removes one), for Kaiten to merge
   into what it holds with `PATCH /instances/{slug}`, so a change another caller makes to other keys
-  meanwhile is kept. A Kaiten whose `PATCH` takes no metadata refuses the member before applying
-  anything; the tool then writes the merged metadata back whole with a `PUT`, as before, and says so in
-  its answer.
+  meanwhile is kept. This needs **Kaiten 26.11.4 or later**, the first release carrying
+  [kaitencloud/kaiten#107](https://github.com/kaitencloud/kaiten/pull/107). An older Kaiten (26.11.3 and
+  before) refuses the member before applying anything; the tool then writes the merged metadata back
+  whole with a `PUT`, as before, and says so in its answer.
 - `kaiten_save_flag` checks a beta's prerequisites before it writes one. A flag whose metadata `stage` is
   `private_beta`, `public_beta` or `open_beta`, or whose rules read `betaAccess`, `betaOptIn` or
   `betaOptOut` on the instance, needs those lists declared as instance metadata fields that accept its
