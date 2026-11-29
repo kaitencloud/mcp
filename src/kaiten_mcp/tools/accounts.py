@@ -34,8 +34,8 @@ def _comparable(i: Any) -> dict:
 
 
 def _no_metadata_patch(e: UnprocessableEntityError) -> bool:
-    """A Kaiten whose PATCH /instances/{slug} has no metadata member refuses one, before applying
-    anything, as an unexpected property of the body."""
+    """A Kaiten before 26.11.4, whose PATCH /instances/{slug} has no metadata member, refuses one
+    before applying anything, as an unexpected property of the body."""
     return any(
         d.location == "body.metadata" and d.message == "unexpected property" for d in e.errors
     )
@@ -43,7 +43,8 @@ def _no_metadata_patch(e: UnprocessableEntityError) -> bool:
 
 async def _patch_metadata(slug: str, metadata: dict[str, Any]) -> bool:
     """Merge metadata keys into an instance's metadata on Kaiten's side: a key set is replaced, a
-    key set to null removed, the others kept. False when this Kaiten cannot."""
+    key set to null removed, the others kept (Kaiten 26.11.4 or later). False when this Kaiten
+    is older and cannot."""
     try:
         # Not in the SDK yet; a merge is safe to repeat.
         await sdk.call_unwrapped(
@@ -382,8 +383,8 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
     ) -> dict:
         """Change an instance: rename it, change its plan or license version, deploy or migrate it to a zone, renew or
         move its license term, edit metadata keys, or set its status and lifecycle stage. Only what you pass changes.
-        Metadata keys are merged by Kaiten into what it holds; a Kaiten that cannot has them written back whole,
-        and the answer notes it. The answer reports what Kaiten now holds: a call that changes nothing says
+        Metadata keys are merged by Kaiten into what it holds (Kaiten 26.11.4 or later); on an older Kaiten they are
+        merged here and written back whole, and the answer notes it. The answer reports what Kaiten now holds: a call that changes nothing says
         'unchanged'."""
         if license_end and extend_license_days:
             raise ToolError("Pass license_end or extend_license_days, not both.")
@@ -449,13 +450,15 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
         if new != old:
             await put(cur.metadata or {})
         if metadata and not await _patch_metadata(cur.slug, metadata):
-            # This Kaiten's PATCH takes no metadata: merge here what was read, write it back whole.
+            # A Kaiten before 26.11.4: its PATCH takes no metadata, so merge here what was read and
+            # write it back whole.
             merged = shapes.merge_map(cur.metadata, metadata)
             if merged != (cur.metadata or {}):
                 await put(merged)
                 notes.append(
-                    "this Kaiten does not merge metadata on PATCH: the metadata was read and "
-                    "written back whole, so a change another caller made to it in between is lost"
+                    "this Kaiten does not merge metadata on PATCH (it needs 26.11.4 or later): the "
+                    "metadata was read and written back whole, so a change another caller made to it "
+                    "in between is lost"
                 )
         if status and status != cur.status:
             await k.instances.update_status(cur.slug, status)
