@@ -5,8 +5,7 @@
   "required": [
     "enabled",
     "imageDigest",
-    "hostname",
-    "route"
+    "hostname"
   ],
   "properties": {
     "enabled": {
@@ -17,30 +16,6 @@
     },
     "hostname": {
       "type": "string"
-    },
-    "route": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "enabled",
-        "gatewayName",
-        "gatewayNamespace",
-        "listenerName"
-      ],
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "gatewayName": {
-          "type": "string"
-        },
-        "gatewayNamespace": {
-          "type": "string"
-        },
-        "listenerName": {
-          "type": "string"
-        }
-      }
     }
   },
   "allOf": [
@@ -67,31 +42,6 @@
             "maxLength": 253,
             "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$",
             "description": "Single canonical lowercase DNS hostname, without a port or scheme."
-          },
-          "route": {
-            "if": {
-              "properties": {
-                "enabled": {
-                  "const": true
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "gatewayName": {
-                  "maxLength": 253,
-                  "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
-                },
-                "gatewayNamespace": {
-                  "maxLength": 63,
-                  "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
-                },
-                "listenerName": {
-                  "maxLength": 63,
-                  "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
-                }
-              }
-            }
           }
         }
       }
