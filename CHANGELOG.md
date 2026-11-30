@@ -6,12 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
 AI credit tools, in preview: registered only with `KAITEN_MCP_ENABLE_AI=true`, and served by Kaiten only
 where AI credits are switched on. The tools marked below need **Kaiten 26.11.3 or later**, the first
 release carrying [kaitencloud/kaiten#98](https://github.com/kaitencloud/kaiten/pull/98).
 
 ### Added
 
+- Opt-in hosted HTTP authentication (`http --hosted`) checks caller authorization before
+  MCP initialization, discovery, or tool dispatch. Standalone HTTP and stdio remain available.
+- A standalone, disabled-by-default Helm chart deploys the hosted worker and a ClusterIP Service.
+  Operators configure routing separately.
 - AI credit tools: `kaiten_get_ai_models`, `kaiten_get_ai_rules`, `kaiten_get_ai_history`,
   `kaiten_save_ai_model`, `kaiten_save_ai_rule` and `kaiten_report_ai_usage`.
 - `kaiten_explain_ai_charge`: one operation's charge, rebuilt from its own pricing snapshot and usage.
@@ -154,7 +160,8 @@ of the Kaiten API into a tool of its own, which was never released.
 - The package on PyPI, [`kaitencloud-mcp`](https://pypi.org/project/kaitencloud-mcp/), and the image
   `ghcr.io/kaitencloud/kaiten-mcp`.
 
-[Unreleased]: https://github.com/kaitencloud/mcp/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/kaitencloud/mcp/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.5.0
 [0.4.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.4.0
 [0.3.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.3.0
 [0.2.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.2.0
