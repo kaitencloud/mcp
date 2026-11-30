@@ -10,7 +10,7 @@ import argparse
 import uvicorn
 
 from .config import settings
-from .server import build, http_app
+from .server import build, hosted_http_app, http_app
 
 
 def main() -> None:
@@ -23,6 +23,9 @@ def main() -> None:
         help="stdio for a local client that spawns the server (uses KAITEN_API_TOKEN); "
         "http to serve Streamable HTTP at /mcp, authenticating each request by its own bearer token",
     )
+    parser.add_argument(
+        "--hosted", action="store_true", help="require gateway auth for all HTTP MCP requests"
+    )
     parser.add_argument("--host", default=settings.host)
     parser.add_argument("--port", type=int, default=settings.port)
     parser.add_argument(
@@ -32,11 +35,20 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    mcp = build(writes=False if args.read_only else None)
-    if args.transport == "stdio":
-        mcp.run(transport="stdio", show_banner=False)
+    writes = False if args.read_only else None
+    if args.hosted:
+        if args.transport != "http":
+            parser.error("--hosted requires the http transport")
+        try:
+            app = hosted_http_app(writes=writes)
+        except ValueError as error:
+            parser.error(str(error))
+    elif args.transport == "stdio":
+        build(transport="stdio", writes=writes).run(transport="stdio", show_banner=False)
+        return
     else:
-        uvicorn.run(http_app(mcp), host=args.host, port=args.port, log_level="info")
+        app = http_app(build(transport="http", writes=writes))
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
 
 if __name__ == "__main__":

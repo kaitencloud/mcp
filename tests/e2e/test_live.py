@@ -37,7 +37,7 @@ async def mcp():
     from kaiten_mcp.server import build
 
     sdk.use(None)  # a fresh SDK client on this test's event loop
-    async with Client(build(writes=True)) as client:
+    async with Client(build(transport="stdio", writes=True)) as client:
 
         async def call(tool: str, **args):
             result = await client.call_tool(tool, args)

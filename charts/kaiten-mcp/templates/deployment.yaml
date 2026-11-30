@@ -1,0 +1,83 @@
+{{- if .Values.enabled }}
+{{- if not (regexMatch "^[a-z][a-z0-9-]*$" .Release.Name) }}
+{{- fail "The release name must start with a lowercase letter and contain no dots (used as the Service name)." }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kaiten-mcp.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "kaiten-mcp.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kaiten-mcp.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: {{ printf "ghcr.io/kaitencloud/kaiten-mcp@%s" .Values.imageDigest | quote }}
+          args: ["http", "--hosted", "--read-only"]
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: KAITEN_API_BASE_URL
+              value: {{ printf "https://%s/api" .Values.hostname | quote }}
+            - name: KAITEN_MCP_ENABLE_AI
+              value: "false"
+            - name: MCP_ALLOWED_HOSTS
+              value: {{ .Values.hostname | quote }}
+            - name: MCP_ALLOWED_ORIGINS
+              value: {{ printf "https://%s" .Values.hostname | quote }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: {{ .Values.hostname | quote }}
+            periodSeconds: 15
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: {{ .Values.hostname | quote }}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 
 def _flag(name: str) -> bool:
@@ -31,6 +32,26 @@ class Settings:
     timeout: float
     # Startup-fixed local opt-in. Only the literal true enables AI attempts.
     enable_ai: bool = False
+
+    def hosted_gateway(self) -> str:
+        if self.api_token:
+            raise ValueError("Hosted HTTP requires KAITEN_API_TOKEN to be unset.")
+        try:
+            url = urlsplit(self.api_base_url)
+            port = url.port
+            if (
+                url.scheme == "https"
+                and url.hostname
+                and url.username is None
+                and (port is None or port > 0)
+                and url.path == "/api"
+                and not any(c in self.api_base_url for c in "?#\\")
+                and not any(c.isspace() or ord(c) < 32 for c in self.api_base_url)
+            ):
+                return self.api_base_url
+        except ValueError:
+            pass
+        raise ValueError("Hosted HTTP requires KAITEN_API_BASE_URL=https://<gateway>/api.")
 
 
 def load() -> Settings:

@@ -1,0 +1,23 @@
+{{- if and .Values.enabled .Values.route.enabled }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kaiten-mcp.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: {{ .Release.Name }}
+  rateLimit:
+    type: Local
+    local:
+      rules:
+        - limit:
+            requests: 50
+            unit: Second
+  requestBuffer:
+    limit: 1Mi
+{{- end }}
