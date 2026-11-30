@@ -1,7 +1,7 @@
 # Copyright 2026 KAITEN INC
 # SPDX-License-Identifier: Apache-2.0
 
-"""Credential forwarding across HTTP callers and the stdio fallback, without a live API."""
+"""Credential forwarding across HTTP callers and stdio, without a live API."""
 
 import asyncio
 import json
@@ -45,7 +45,7 @@ def request(header: str | None = None) -> Request:
 @pytest.mark.parametrize(
     "header", ["Bearer ksh_caller", "bEaReR ksh_caller", "Bearer  ksh_caller "]
 )
-def test_http_credential_takes_precedence(monkeypatch, header):
+def test_http_uses_the_caller_credential(monkeypatch, header):
     monkeypatch.setattr(sdk, "settings", replace(sdk.settings, api_token="ksh_process"))
     monkeypatch.setattr(sdk, "get_http_request", lambda: request(header))
     assert sdk.caller_token() == "ksh_caller"
@@ -63,16 +63,12 @@ def test_http_credential_takes_precedence(monkeypatch, header):
     ],
 )
 def test_stdio_credential_or_missing_credential(monkeypatch, token, expected):
-    def outside_http():
-        raise RuntimeError("No HTTP request")
-
     monkeypatch.setattr(sdk, "settings", replace(sdk.settings, api_token=token))
-    monkeypatch.setattr(sdk, "get_http_request", outside_http)
     if expected is not None:
-        assert sdk.caller_token() == expected
+        assert sdk.stdio_token() == expected
     else:
         with pytest.raises(ToolError, match="No Kaiten credential"):
-            sdk.caller_token()
+            sdk.stdio_token()
 
 
 @pytest.mark.parametrize("process_token", ["", "ksh_process"])
@@ -108,16 +104,18 @@ async def test_shared_sdk_reads_each_callers_credential(monkeypatch):
 
 @asynccontextmanager
 async def http_server(monkeypatch, handler, *, ai_enabled: bool = False):
-    """Run the production HTTP app with its real request context and a mocked gateway."""
-    monkeypatch.setattr(sdk, "settings", replace(sdk.settings, api_token="ksh_process"))
+    """Run the production HTTP app with a mocked gateway."""
+    monkeypatch.setattr(
+        sdk,
+        "settings",
+        replace(sdk.settings, api_token="ksh_process", api_base_url="http://kaiten.test"),
+    )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as upstream:
-        sdk.use(
-            AsyncKaitenClient(
-                token=sdk.caller_token,
-                base_url="http://kaiten.test",
-                http_client=upstream,
-            )
+        # Keep the token source chosen by build; replace only the upstream HTTP transport.
+        monkeypatch.setattr(
+            sdk, "AsyncKaitenClient", lambda **kw: AsyncKaitenClient(http_client=upstream, **kw)
         )
+        sdk.use(None)
         try:
             app = http_app(build(writes=True, ai_enabled=ai_enabled))
             async with run_asgi_lifespan(app):
@@ -127,7 +125,6 @@ async def http_server(monkeypatch, handler, *, ai_enabled: bool = False):
 
 
 async def save(server, headers):
-    # Do not replace get_http_request or caller_token: exercise real HTTP dispatch.
     async with server.client(headers=headers) as client:
         return await client.call_tool(
             "kaiten_save_customer",
@@ -159,6 +156,23 @@ async def test_real_http_context_isolates_callers_and_never_uses_the_process_tok
         assert all(result.is_error for result in results[2:])
         assert (await save(server, {})).is_error  # No bleed from earlier authenticated calls.
     assert sorted(seen) == ["Bearer ksh_first", "Bearer ksh_second"]
+
+
+async def test_real_http_without_request_context_never_uses_the_process_token(monkeypatch):
+    def outside_http():
+        raise RuntimeError("No HTTP request")
+
+    seen = []
+
+    def record(req):
+        seen.append(req.headers["authorization"])
+        return httpx.Response(200, json=CUSTOMER)
+
+    monkeypatch.setattr(sdk, "get_http_request", outside_http)
+    async with http_server(monkeypatch, record) as server:
+        result = await save(server, {"Authorization": "Bearer ksh_caller"})
+    assert result.is_error and "No Kaiten credential" in result.content[0].text
+    assert seen == []
 
 
 @pytest.mark.parametrize("header", EMPTY_OR_MALFORMED_HEADERS)
@@ -229,8 +243,8 @@ def record(request):
 
 async def main():
     async with httpx.AsyncClient(transport=httpx.MockTransport(record)) as upstream:
-        sdk.use(AsyncKaitenClient(token=sdk.caller_token, base_url='http://kaiten.test', http_client=upstream))
-        await build(writes=True).run_async(transport='stdio', show_banner=False)
+        sdk.AsyncKaitenClient = lambda **kw: AsyncKaitenClient(http_client=upstream, **kw)
+        await build(transport='stdio', writes=True).run_async(transport='stdio', show_banner=False)
 
 asyncio.run(main())
 """
@@ -239,6 +253,7 @@ asyncio.run(main())
         args=["-c", script],
         env={
             "KAITEN_API_TOKEN": token,
+            "KAITEN_API_BASE_URL": "http://kaiten.test",
             "PYTHONPATH": str(Path(sdk.__file__).resolve().parents[1]),
         },
     )

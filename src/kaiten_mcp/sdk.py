@@ -5,18 +5,19 @@
 
 The MCP server declares no API contract of its own: paths, request bodies,
 models, enums and the enforcement arithmetic all come from ``kaitencloud``,
-which is generated from Kaiten's OpenAPI document. One client is shared by the
-whole process; its credential is a callable, read before every request, that
-returns the bearer token of whoever is calling the MCP server -- so an agent
-never acts with more than its own token allows.
+which is generated from Kaiten's OpenAPI document. Each transport shares an SDK
+client whose credential callable is read before every request: HTTP reads the
+caller's bearer token, while stdio reads the configured process token.
 """
 
 from __future__ import annotations
 
 import functools
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from typing import Any
 
+import httpx
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_http_request
@@ -24,44 +25,67 @@ from kaitencloud import APIStatusError, AsyncKaitenClient, NotFoundError
 
 from .config import settings
 
-_client: AsyncKaitenClient | None = None
+_client_override: AsyncKaitenClient | None = None
 
 
 def caller_token() -> str:
-    """HTTP uses only the caller's Bearer token; stdio uses KAITEN_API_TOKEN."""
+    """HTTP uses only the caller's Bearer token, even without request context."""
+    error = "No Kaiten credential: send 'Authorization: Bearer ksh_...' to the MCP server."
     try:
         request = get_http_request()
-    except RuntimeError:  # not inside an HTTP request: stdio
-        token = settings.api_token
-    else:
-        token = request.headers.get("authorization") or ""
-        # An HTTP caller never inherits the process credential, even for an empty
-        # or malformed header. Kaiten's gateway validates the token and its scopes.
-        if not token.lower().startswith("bearer ") or len(token[7:].split()) != 1:
-            token = ""
+    except RuntimeError:
+        raise ToolError(error) from None
+    token = request.headers.get("authorization") or ""
+    if not token.lower().startswith("bearer ") or len(token[7:].split()) != 1:
+        raise ToolError(error)
+    return token[7:].strip()
+
+
+def stdio_token() -> str:
+    """Only stdio uses KAITEN_API_TOKEN."""
+    token = settings.api_token
     if token.lower().startswith("bearer "):
         token = token[7:]
     if not token.strip():
-        raise ToolError(
-            "No Kaiten credential: send 'Authorization: Bearer ksh_...' to the MCP server, "
-            "or set KAITEN_API_TOKEN for the stdio transport."
-        )
+        raise ToolError("No Kaiten credential: set KAITEN_API_TOKEN for the stdio transport.")
     return token.strip()
 
 
+_bound_client: ContextVar[Callable[[], AsyncKaitenClient] | None] = ContextVar(
+    "bound_client", default=None
+)
+
+
+@functools.cache
+def _client_for(token_source: Callable[[], str]) -> AsyncKaitenClient:
+    return AsyncKaitenClient(
+        token=token_source, base_url=settings.api_base_url, timeout=settings.timeout
+    )
+
+
+def hosted_client(base_url: str, gateway: httpx.AsyncClient) -> AsyncKaitenClient:
+    return AsyncKaitenClient(
+        token=caller_token, base_url=base_url, timeout=settings.timeout, http_client=gateway
+    )
+
+
+def _standalone_client(token_source: Callable[[], str]) -> AsyncKaitenClient:
+    if _client_override is not None:
+        return _client_override
+    return _client_for(token_source)
+
+
 def kaiten() -> AsyncKaitenClient:
-    global _client
-    if _client is None:
-        _client = AsyncKaitenClient(
-            token=caller_token, base_url=settings.api_base_url, timeout=settings.timeout
-        )
-    return _client
+    client = _bound_client.get()
+    return client() if client is not None else _standalone_client(caller_token)
 
 
 def use(client: AsyncKaitenClient | None) -> None:
-    """Swap the shared client; tests point it at a mocked transport."""
-    global _client
-    _client = client
+    """Override the SDK client for tests; None also clears the cached clients."""
+    global _client_override
+    _client_override = client
+    if client is None:
+        _client_for.cache_clear()
 
 
 async def get_or_none(call: Any) -> Any:
@@ -135,7 +159,9 @@ def describe(e: APIStatusError) -> str:
     return message
 
 
-def answering(tool: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+def answering(
+    tool: Callable[..., Awaitable[Any]], client: Callable[[], AsyncKaitenClient]
+) -> Callable[..., Awaitable[Any]]:
     """A tool whose refusals from Kaiten leave it as its own errors, shaped by describe().
 
     FastMCP takes any other exception out of a tool for a crash: it logs its traceback, and hands
@@ -146,10 +172,13 @@ def answering(tool: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[An
 
     @functools.wraps(tool)
     async def run(*args: Any, **kwargs: Any) -> Any:
+        binding = _bound_client.set(client)
         try:
             return await tool(*args, **kwargs)
         except APIStatusError as e:
             raise ToolError(describe(e)) from e
+        finally:
+            _bound_client.reset(binding)
 
     return run
 
@@ -157,9 +186,19 @@ def answering(tool: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[An
 class Tools:
     """The server as the tool modules see it: what they use of it, tool(), with every tool answering."""
 
-    def __init__(self, mcp: FastMCP) -> None:
+    def __init__(
+        self,
+        mcp: FastMCP,
+        token_source: Callable[[], str],
+        client: AsyncKaitenClient | None = None,
+    ) -> None:
         self.mcp = mcp
+        self.client = (
+            (lambda: client)
+            if client is not None
+            else functools.partial(_standalone_client, token_source)
+        )
 
     def tool(self, **settings: Any) -> Callable[[Callable[..., Awaitable[Any]]], Any]:
         register = self.mcp.tool(**settings)
-        return lambda tool: register(answering(tool))
+        return lambda tool: register(answering(tool, self.client))

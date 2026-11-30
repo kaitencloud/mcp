@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "enabled",
+    "imageDigest",
+    "hostname",
+    "route"
+  ],
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "imageDigest": {
+      "type": "string"
+    },
+    "hostname": {
+      "type": "string"
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "gatewayName",
+        "gatewayNamespace",
+        "listenerName"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "gatewayName": {
+          "type": "string"
+        },
+        "gatewayNamespace": {
+          "type": "string"
+        },
+        "listenerName": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "imageDigest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "not": {
+              "enum": [
+                "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "sha256:510fd22e751312a47da275ed6ad87ff29de2089d0f25c0ce425b8861d6d55fa2"
+              ]
+            }
+          },
+          "hostname": {
+            "maxLength": 253,
+            "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$",
+            "description": "Single canonical lowercase DNS hostname, without a port or scheme."
+          },
+          "route": {
+            "if": {
+              "properties": {
+                "enabled": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "gatewayName": {
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"
+                },
+                "gatewayNamespace": {
+                  "maxLength": 63,
+                  "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+                },
+                "listenerName": {
+                  "maxLength": 63,
+                  "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

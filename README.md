@@ -240,6 +240,24 @@ get a token.
 
 `GET /health` reports the server's version and whether Kaiten's gateway answers.
 
+### Hosted HTTP
+
+Run `kaiten-mcp http --hosted` behind the installation's HTTPS ingress to require authentication
+before MCP dispatch, including initialization, discovery, and notifications. Configure
+`KAITEN_API_BASE_URL=https://<gateway>/api` (the public Kaiten gateway, not the Core service),
+set `MCP_ALLOWED_HOSTS` to the exact ingress Host values, and leave `KAITEN_API_TOKEN` unset.
+Set `MCP_ALLOWED_ORIGINS` to the exact browser origins you permit; clients without an Origin
+header do not need an origin entry. Use the exact `/mcp` path. Browser CORS preflight is not provided.
+
+Hosted mode checks the caller's organization JWT or `ksh_` token with the gateway's
+`GET /api/authorization` on every MCP request. Tool calls still use that caller's bearer and the
+API still enforces its own scopes. Cookies are not forwarded. Hosted auth doesn't apply to
+`GET /health`. Without `--hosted`, HTTP discovery remains public and SDK calls still require the
+caller's bearer. Stdio is unchanged.
+
+For Kubernetes, see the standalone [Kaiten MCP Helm chart](./charts/kaiten-mcp/README.md).
+It is disabled by default; public routing is a separate opt-in.
+
 HTTP API calls require the caller's own nonempty `Authorization: Bearer ksh_...` header. Missing,
 empty or malformed credentials fail before any API call; `KAITEN_API_TOKEN` is never an HTTP fallback,
 even on a single-user server. Existing headerless HTTP clients must start sending a token or use stdio.

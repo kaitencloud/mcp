@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 from importlib.metadata import PackageNotFoundError, version
+from typing import Literal
 
 import httpx
 from fastmcp import FastMCP
@@ -14,7 +15,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .config import settings
-from .sdk import Tools
+from .hosted import HostedAuthorization, gateway_client
+from .sdk import Tools, caller_token, hosted_client, stdio_token
 from .tools import register_all
 
 try:
@@ -72,10 +74,13 @@ kaiten_list_ai_inferences(unpriced=true) finds the usage no rule priced.
 
 def build(
     *,
+    transport: Literal["http", "stdio"] = "http",
     writes: bool | None = None,
     ai_enabled: bool | None = None,
     hide_ai_entitlements: bool = False,
+    _gateway: httpx.AsyncClient | None = None,
 ) -> FastMCP:
+    """Build with caller credentials by default; only explicit stdio uses the env token."""
     enabled = (settings.enable_ai if ai_enabled is None else ai_enabled) is True
     mcp = FastMCP(
         "Kaiten",
@@ -86,8 +91,10 @@ def build(
         version=VERSION,
         website_url="https://kaiten.sh",
     )
+    base_url = settings.api_base_url
+    sdk_client = hosted_client(base_url, _gateway) if _gateway is not None else None
     register_all(
-        Tools(mcp),
+        Tools(mcp, stdio_token if transport == "stdio" else caller_token, sdk_client),
         writes=not settings.read_only if writes is None else writes,
         ai_enabled=enabled,
         hide_ai_entitlements=hide_ai_entitlements,
@@ -96,8 +103,12 @@ def build(
     @mcp.custom_route("/health", methods=["GET"], include_in_schema=False)
     async def health(_: Request) -> JSONResponse:
         try:
-            async with httpx.AsyncClient(timeout=5.0) as c:
-                r = await c.get(f"{settings.api_base_url}/healthz")
+            url = f"{base_url}/healthz"
+            if _gateway is None:
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    r = await client.get(url)
+            else:
+                r = await _gateway.get(url, timeout=5.0)
             # A Community Edition gateway serves /healthz to anyone; Kaiten Cloud's asks for a
             # token and answers 401. Either way, Kaiten answered at that address.
             api = {"reachable": r.status_code in (200, 401), "status": r.status_code}
@@ -108,11 +119,19 @@ def build(
                 "status": "ok" if api["reachable"] else "degraded",
                 "version": VERSION,
                 "read_only": settings.read_only,
-                "api": {"url": settings.api_base_url, **api},
+                "api": {"url": base_url, **api},
             }
         )
 
     return mcp
+
+
+def _allowlist(name: str) -> list[str]:
+    return [value for value in os.getenv(name, "").split(",") if value.strip()]
+
+
+def _http_allowlists() -> tuple[list[str], list[str]]:
+    return _allowlist("MCP_ALLOWED_HOSTS"), _allowlist("MCP_ALLOWED_ORIGINS")
 
 
 def http_app(mcp: FastMCP):
@@ -121,12 +140,32 @@ def http_app(mcp: FastMCP):
     Discovery is public; the SDK requires a caller Bearer token for upstream calls,
     and Kaiten validates it. Host/Origin protection is not caller authentication.
     """
-    allowed_hosts = [h for h in os.getenv("MCP_ALLOWED_HOSTS", "").split(",") if h.strip()]
-    allowed_origins = [o for o in os.getenv("MCP_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+    return _http_app(mcp, *_http_allowlists())
+
+
+def _http_app(mcp: FastMCP, allowed_hosts: list[str], allowed_origins: list[str]):
     return mcp.http_app(
         path="/mcp",
         stateless_http=True,
         host_origin_protection="auto",
         allowed_hosts=allowed_hosts or None,
         allowed_origins=allowed_origins or None,
+    )
+
+
+def hosted_http_app(*, writes: bool | None = None) -> HostedAuthorization:
+    base_url = settings.hosted_gateway()
+    hosts, origins = ([value.strip() for value in values] for values in _http_allowlists())
+    if not hosts or any("*" in value for value in hosts + origins):
+        raise ValueError(
+            "Hosted HTTP requires explicit MCP_ALLOWED_HOSTS and no wildcard hosts or origins."
+        )
+    gateway = gateway_client()
+    mcp = build(transport="http", writes=writes, _gateway=gateway)
+    return HostedAuthorization(
+        _http_app(mcp, hosts, origins),
+        gateway,
+        base_url,
+        allowed_hosts=hosts,
+        allowed_origins=origins,
     )

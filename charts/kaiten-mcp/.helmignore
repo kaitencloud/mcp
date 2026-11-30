@@ -1,0 +1,2 @@
+# Offline render tests are not part of the release package.
+tests/

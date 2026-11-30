@@ -1,0 +1,16 @@
+# Deploy nothing until an operator opts in.
+enabled: false
+
+# Approved hosted-capable digest for ghcr.io/kaitencloud/kaiten-mcp.
+imageDigest: ""
+
+# Installation's canonical DNS hostname. The chart derives the HTTPS /api URL,
+# Host and Origin allowlists, probe Host, and optional route hostname from it.
+hostname: ""
+
+route:
+  enabled: false
+  # Required only for public routing. The referenced listener must serve HTTPS.
+  gatewayName: ""
+  gatewayNamespace: ""
+  listenerName: ""
