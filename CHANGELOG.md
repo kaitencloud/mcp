@@ -33,6 +33,23 @@ release carrying [kaitencloud/kaiten#98](https://github.com/kaitencloud/kaiten/p
 - `kaiten_report_ai_usage` previews the report until called with `confirm=true`: a reserve holds, and a
   commit charges, a customer's credits.
 - `kaiten_get_ai_history` looks a transaction id up over the pool's whole history, not the last 30 days.
+- `kaiten_update_instance`, when a call changes metadata keys and nothing its `PUT` carries, sends only
+  the keys passed (`null` removes one), for Kaiten to merge into what it holds with
+  `PATCH /instances/{slug}`, so a change another caller makes to other keys meanwhile is kept. This
+  needs **Kaiten 26.11.4 or later**, the first release carrying
+  [kaitencloud/kaiten#107](https://github.com/kaitencloud/kaiten/pull/107). An older Kaiten (26.11.3 and
+  before) refuses the member before applying anything; the tool then writes the merged metadata back
+  whole with a `PUT`, as before. A call that also changes the name, description, plan, license, zone or
+  term merges the metadata itself and sends it whole in that one `PUT`, on any Kaiten, so a refusal
+  writes nothing. In both cases where the metadata is written back whole, the answer says so.
+- `kaiten_save_flag` checks a beta's prerequisites before it writes one, and can now refuse a save it
+  used to make. A flag whose metadata `stage` is `private_beta`, `public_beta` or `open_beta`, or whose
+  rules read `betaAccess`, `betaOptIn` or `betaOptOut` on the instance (`instance.metadata`, not the
+  customer's), needs those lists declared as instance metadata fields that accept its slug: otherwise
+  its rules can never match. When one is missing or refuses the slug, nothing is written and the answer
+  carries, under `beta.fix`, the `kaiten_save_metadata_field` calls that prepare them. The check runs
+  only when a call makes the flag a beta, moves its stage or changes which lists its rules read, so
+  turning a beta off is never held back. `kaiten_get_flags` shows the same state for one flag.
 
 ## [0.4.0] - 2026-11-06
 
