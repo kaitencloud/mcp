@@ -5,8 +5,6 @@ chart=$(cd -- "$(dirname -- "$0")/.." && pwd)
 # Synthetic digest for render assertions only; not a deployable image.
 digest="sha256:$(printf '%064d' 1)"
 host=pilot.example.test
-gateway=(--set route.enabled=true --set-string route.gatewayName=entrypoint
-         --set-string route.gatewayNamespace=envoy-gateway-system --set-string route.listenerName=websecure)
 worker=(--set enabled=true --set-string "imageDigest=$digest" --set-string "hostname=$host")
 
 render() {
@@ -18,9 +16,8 @@ manifests() {
 }
 
 helm lint --strict "$chart"
-helm lint --strict "$chart" "${worker[@]}" "${gateway[@]}"
+helm lint --strict "$chart" "${worker[@]}"
 
-manifests --set route.enabled=true | jq -e 'length == 0' >/dev/null
 manifests | jq -e 'length == 0' >/dev/null
 printf 'Disabled renders no resources\n'
 
@@ -52,22 +49,7 @@ manifests "${worker[@]}" | jq -e --arg host "$host" --arg digest "$digest" '
       )
     )
   )' >/dev/null
-printf 'Private render verified\n'
-
-manifests "${worker[@]}" "${gateway[@]}" | jq -e --arg host "$host" '
-  (map(.kind) | sort) == ["BackendTrafficPolicy", "Deployment", "HTTPRoute", "Service"] and
-  (.[] | select(.kind == "HTTPRoute") | .spec == {
-    parentRefs: [{group: "gateway.networking.k8s.io", kind: "Gateway", name: "entrypoint",
-      namespace: "envoy-gateway-system", sectionName: "websecure"}], hostnames: [$host],
-    rules: [{matches: [{path: {type: "Exact", value: "/mcp"}}], timeouts: {request: "120s"},
-      backendRefs: [{name: "mcp-pilot", port: 8000}]}]
-  }) and
-  (.[] | select(.kind == "BackendTrafficPolicy") | .spec == {
-    targetRefs: [{group: "gateway.networking.k8s.io", kind: "HTTPRoute", name: "mcp-pilot"}],
-    rateLimit: {type: "Local", local: {rules: [{limit: {requests: 50, unit: "Second"}}]}},
-    requestBuffer: {limit: "1Mi"}
-  })' >/dev/null
-printf 'Routed render verified\n'
+printf 'Enabled renders only Deployment and ClusterIP Service\n'
 
 reject() {
   local expected=$1 output
@@ -88,8 +70,5 @@ reject hostname --set enabled=true --set-string "imageDigest=$digest"
 for bad_host in 'https://pilot.example.test/api' '*.example.test' 'pilot.example.test:443' 'pilot.example.test.'; do
   reject hostname "${worker[@]}" --set-string "hostname=$bad_host"
 done
-reject gatewayName "${worker[@]}" "${gateway[@]}" --set-string route.gatewayName=''
-reject gatewayNamespace "${worker[@]}" "${gateway[@]}" --set-string route.gatewayNamespace=''
-reject listenerName "${worker[@]}" "${gateway[@]}" --set-string route.listenerName=''
 reject apiToken "${worker[@]}" --set-string apiToken=not-supported
 printf 'Invalid values rejected\n'

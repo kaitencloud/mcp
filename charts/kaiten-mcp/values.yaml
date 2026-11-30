@@ -5,12 +5,5 @@ enabled: false
 imageDigest: ""
 
 # Installation's canonical DNS hostname. The chart derives the HTTPS /api URL,
-# Host and Origin allowlists, probe Host, and optional route hostname from it.
+# exact Host and Origin allowlists, and probe Host from it.
 hostname: ""
-
-route:
-  enabled: false
-  # Required only for public routing. The referenced listener must serve HTTPS.
-  gatewayName: ""
-  gatewayNamespace: ""
-  listenerName: ""

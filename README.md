@@ -242,10 +242,10 @@ get a token.
 
 ### Hosted HTTP
 
-Run `kaiten-mcp http --hosted` behind the installation's HTTPS ingress to require authentication
-before MCP dispatch, including initialization, discovery, and notifications. Configure
+Run `kaiten-mcp http --hosted` to require authentication before MCP dispatch, including
+initialization, discovery, and notifications. Configure
 `KAITEN_API_BASE_URL=https://<gateway>/api` (the public Kaiten gateway, not the Core service),
-set `MCP_ALLOWED_HOSTS` to the exact ingress Host values, and leave `KAITEN_API_TOKEN` unset.
+set `MCP_ALLOWED_HOSTS` to the exact client-facing Host values, and leave `KAITEN_API_TOKEN` unset.
 Set `MCP_ALLOWED_ORIGINS` to the exact browser origins you permit; clients without an Origin
 header do not need an origin entry. Use the exact `/mcp` path. Browser CORS preflight is not provided.
 
@@ -256,14 +256,19 @@ API still enforces its own scopes. Cookies are not forwarded. Hosted auth doesn'
 caller's bearer. Stdio is unchanged.
 
 For Kubernetes, see the standalone [Kaiten MCP Helm chart](./charts/kaiten-mcp/README.md).
-It is disabled by default; public routing is a separate opt-in.
+It is disabled by default and does not configure routing. If you expose it, preserve the exact
+`/mcp` path and the caller's `Authorization` header, configure TLS and limits separately,
+and keep `/health` private.
 
 HTTP API calls require the caller's own nonempty `Authorization: Bearer ksh_...` header. Missing,
 empty or malformed credentials fail before any API call; `KAITEN_API_TOKEN` is never an HTTP fallback,
 even on a single-user server. Existing headerless HTTP clients must start sending a token or use stdio.
 Kaiten's gateway validates the caller's token and scopes; a 401 or 403 is never retried with a process
-credential. MCP initialization and tool discovery remain public, as does `/health`. Host/Origin
-allowlists protect the transport but do not authenticate callers; use TLS for remote connections.
+credential. In standalone HTTP mode, initialization and discovery remain public. `/health` does not
+require a bearer in either mode.
+
+Host/Origin allowlists protect the transport but do not authenticate callers; use TLS for remote
+connections.
 
 ## Development
 
