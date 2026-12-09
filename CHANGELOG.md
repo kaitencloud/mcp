@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
 Entitlements that count per resource, combined entitlements, and the License matrix's notes. Their
 arguments need **Kaiten 26.12.0 or later**, and the server now requires `kaitencloud` 1.4.0 or later. No
 tool is added: the server still has 46, 20 of them reads.
@@ -210,7 +212,8 @@ of the Kaiten API into a tool of its own, which was never released.
 - The package on PyPI, [`kaitencloud-mcp`](https://pypi.org/project/kaitencloud-mcp/), and the image
   `ghcr.io/kaitencloud/kaiten-mcp`.
 
-[Unreleased]: https://github.com/kaitencloud/mcp/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/kaitencloud/mcp/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.6.0
 [0.5.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.5.0
 [0.4.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.4.0
 [0.3.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.3.0
