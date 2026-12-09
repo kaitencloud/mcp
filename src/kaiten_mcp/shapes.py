@@ -21,6 +21,8 @@ from kaitencloud import usage as enforcement
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*[a-z0-9]$")
 IDEMPOTENCY_KEY = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+# A resource of an entitlement that counts per resource: the vendor's own key for the object.
+RESOURCE_KEY = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 UNLIMITED = enforcement.UNLIMITED
 METERED = ("NUMBER", "NUMBER_AI_CREDIT")
 
@@ -43,6 +45,40 @@ def idempotency_key(value: str) -> str:
             "'.', '_', ':' or '-', e.g. 'llm-call-9f2c:tokens'."
         )
     return value
+
+
+def resource_key(value: str) -> str:
+    """A resource's key. Kaiten matches it exactly and case-sensitively, so it is never trimmed."""
+    if not RESOURCE_KEY.fullmatch(value or "") or value in (".", ".."):
+        raise ToolError(
+            f"resource {value!r} is not a resource key: 1 to 128 letters, digits, '.', '_', ':' or "
+            "'-', matched exactly and case-sensitively, never '.' or '..', e.g. 'project:4812'. It "
+            "is your own identifier for the object (a project, a site, a workspace) the usage counts for."
+        )
+    return value
+
+
+def is_combined(e: Any) -> bool:
+    """Whether a catalogue entitlement is combined: the weighted sum of other entitlements' usage."""
+    return getattr(e, "usage_source", None) == "COMBINED_USAGE"
+
+
+def is_per_resource(e: Any) -> bool:
+    """Whether a catalogue entitlement keeps one counter per resource of an instance."""
+    return getattr(e, "limit_scope", None) == "RESOURCE"
+
+
+def sources_of(e: Any) -> list[dict[str, Any]]:
+    """A combined entitlement's sources, each with its weight, as the catalogue holds them."""
+    return [
+        {"entitlement": s.entitlement_slug, "weight": s.weight}
+        for s in getattr(e, "sources", None) or []
+    ]
+
+
+def sources_text(e: Any) -> str:
+    """A combined entitlement's sources in a sentence: 'orders (x1), reservations (x0.5)'."""
+    return ", ".join(f"{s.entitlement_slug} (x{s.weight})" for s in e.sources or []) or "none"
 
 
 def drop_none(d: dict[str, Any]) -> dict[str, Any]:
@@ -175,6 +211,46 @@ def effective_usage(u: Any, warning_percent: int | None = None) -> dict[str, Any
     ]
     if above:
         out["limit_includes"] = above
+    if wire.get("resourceKey"):
+        out["resource"] = wire["resourceKey"]
+    resources = wire.get("resources")
+    if resources is not None:
+        # Per resource: used is the highest resource's counter, and limit each resource's.
+        out["resources"] = {"count": resources.get("count"), "at_limit": resources.get("atLimit")}
+    if wire.get("sources") is not None:
+        # Combined: used is the weighted sum of the sources' usage, limit of their limits.
+        out["enforced"] = False
+        out["sources"] = [
+            {
+                "entitlement": src.get("entitlementSlug"),
+                "weight": src.get("weight"),
+                "used": src.get("usage"),
+                "limit": "unlimited"
+                if enforcement.is_unlimited(src.get("limit"))
+                else src.get("limit"),
+            }
+            for src in wire["sources"]
+        ]
+    return out
+
+
+def resource_usage(r: Any, u: Any, warning_percent: int | None = None) -> dict:
+    """One resource of a per-resource entitlement, against the limit of the instance's usage read u.
+
+    Every resource is measured against the entitlement's effective limit on the instance, with the
+    same overage allowance: raising the limit raises it for each of them.
+    """
+    wire = u.to_dict()
+    out = {
+        "resource": r.resource_key,
+        **usage_state(
+            plain(r.value),
+            plain(wire.get("limit")),
+            wire.get("limitCapExceededOveragePercent"),
+            warning_percent,
+        ),
+    }
+    out.update(window(r))
     return out
 
 
@@ -284,6 +360,11 @@ def entitlement(e: Any) -> dict:
             "warning_threshold_percent": e.warning_threshold_percent or None,
             "user_facing": e.user_facing,
             "groups": [g.slug for g in e.entitlement_groups or []] or None,
+            # INSTANCE: one counter per instance; RESOURCE: one per resource of an instance.
+            "limit_scope": getattr(e, "limit_scope", None),
+            # CALCULATED_USAGE: reported; COMBINED_USAGE: the weighted sum of its sources.
+            "usage_source": getattr(e, "usage_source", None),
+            "sources": sources_of(e) or None,
         }
     )
 
@@ -342,6 +423,7 @@ def usage_report(r: Any) -> dict:
             "after": r.value_after,
             "limit": "unlimited" if r.limit_value is None else r.limit_value,
             "transaction_id": r.transaction_id,
+            "resource": r.resource_key,
             "metadata": r.properties,
         }
     )

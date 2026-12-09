@@ -43,11 +43,11 @@ def cloud(routes: dict):
 
 def test_the_catalogue_is_every_event_the_sdk_models():
     # The SDK's generated models are the catalogue: each type has the shape Kaiten Cloud accepts, a
-    # name and what fires it. Kaiten 26.10.8 publishes 117.
+    # name and what fires it. Kaiten 26.12.0 publishes 126.
     shape = re.compile(
         r"^com\.kaiten\.[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*\.v[1-9][0-9]*\.[a-z][a-z0-9_]*$"
     )
-    assert set(EVENTS) == set(WEBHOOK_EVENTS) and len(EVENTS) == 117
+    assert set(EVENTS) == set(WEBHOOK_EVENTS) and len(EVENTS) == 126
     assert all(shape.match(t) for t in EVENTS)
     assert all(name and fires for name, fires in EVENTS.values())
 

@@ -104,6 +104,15 @@ def entitlements_view(snap: Snapshot, inst: Any) -> dict[str, Any]:
             }
             if definition and (definition.unit_plural or definition.unit_singular):
                 row["unit"] = definition.unit_plural or definition.unit_singular
+            if "sources" in row and not snap.ai_enabled:
+                # A combined entitlement may sum a credit pool this deployment does not show.
+                row["sources"] = [
+                    src
+                    for src in row["sources"]
+                    if ai_policy.visible(
+                        None, enabled=False, definition=snap.entitlements.get(src["entitlement"])
+                    )
+                ]
             row.update(shapes.window(u))
             limits.append(row)
         elif u.value.type == "boolean":
@@ -141,11 +150,20 @@ def attention(snap: Snapshot, inst: Any, *, expiring_within_days: int = 30) -> l
         reasons.append(f"on archived license version {lic.slug}")
     if snap.usage:
         for row in entitlements_view(snap, inst)["limits"]:
+            # A combined entitlement is shown, never enforced: its sources speak for themselves.
+            if row.get("enforced") is False:
+                continue
             if row["state"] in shapes.ATTENTION_STATES:
                 pct = f" ({row['percent']}%)" if row.get("percent") is not None else ""
-                reasons.append(
-                    f"{row['entitlement']} {row['state']}: {row['used']}/{row['limit']}{pct}"
-                )
+                reason = f"{row['entitlement']} {row['state']}: {row['used']}/{row['limit']}{pct}"
+                if "resources" in row:
+                    # Per resource, used is the highest resource's counter.
+                    res = row["resources"]
+                    reason += (
+                        f", its highest resource; {res['at_limit']} of {res['count']} resources "
+                        "at the limit"
+                    )
+                reasons.append(reason)
     return reasons
 
 

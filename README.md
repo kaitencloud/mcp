@@ -70,6 +70,41 @@ Each tool's description and input schema are the reference; `kaiten_overview` is
 In the tools' arguments, `plan` is a License family, whose current version an instance moves to, and
 `license` an exact License version.
 
+### Per-resource and combined entitlements
+
+Two kinds of NUMBER entitlement, chosen when the entitlement is created and never changed afterwards,
+need **Kaiten 26.12.0 or later**. They add arguments to existing tools, not tools of their own:
+
+| The operator asks | The call |
+| --- | --- |
+| "Make this quota count per project" | `kaiten_save_entitlement(entitlement="seats-per-project", name=..., type="NUMBER", limit_scope="RESOURCE")` |
+| "Show me one figure for orders and reservations" | `kaiten_save_entitlement(entitlement="orders-and-reservations", name=..., sources={"orders": 1, "reservations": 0.5})`, then `kaiten_get_usage(entitlement="orders-and-reservations")` |
+| "Which of this customer's projects are at their limit?" | `kaiten_get_usage(entitlement="seats-per-project", customer="tako", by_resource=true, states=["at_limit", "overage", "over"])` |
+| "How is project 4812 doing?" | `kaiten_get_usage(entitlement="seats-per-project", instance="tako-prod", resource="project:4812")` |
+| "Report 12 seats for project 4812" | `kaiten_report_usage(..., resource="project:4812", amount=12, behavior="set")` |
+| "Project 4812 is gone, forget its counter" | `kaiten_delete(kind="entitlement_resource", instance="tako-prod", entitlement="seats-per-project", slug="project:4812")`, then again with `confirm=true` |
+| "Why can't I publish this License version?" | `kaiten_set_license_state(action="publish")` answers `rejected` with the entitlements still `to_decide` |
+
+- **Per resource** (`limit_scope="RESOURCE"`): one counter per resource of an instance (a project, a site,
+  a workspace), each measured against the same effective limit. A resource is the vendor's own key, 1 to
+  128 characters of `[A-Za-z0-9._:-]`, opened by its first accepted report. `kaiten_report_usage` requires
+  `resource` for such an entitlement and refuses it for any other, before sending anything. Usage rows read
+  the highest resource and carry `resources {count, at_limit}`; `kaiten_get_usage_reports(resource=...)`
+  narrows the history. A report past the ceiling of resources Kaiten allows per instance is `rejected`,
+  and forgetting a gone resource with `kaiten_delete` frees a place. Such an entitlement cannot be priced as
+  metered usage, nor be the source of a combined one.
+- **Combined** (`sources`): the weighted sum of the usage of at least two NUMBER or AI credit entitlements
+  that count per instance, aggregated by SUM or COUNT, on one reset window. Weights are sent as exact
+  decimals. It is shown, never enforced: usage rows carry `enforced: false` and each source's own usage and
+  limit, `kaiten_save_license` refuses to grant it, `kaiten_report_usage` to report on it, and it has no
+  usage history of its own. Passing new `sources` replaces them as a whole, which changes what every
+  instance reads at once.
+- A License version whose License matrix, in the console, still marks an entitlement "to decide" is not
+  published. Granting the entitlement on the version clears its mark; the marks themselves are set and
+  cleared in the console only.
+- Kaiten's other refusals of these entitlements (a price or a voucher boost on a combined one, a metered
+  price on a per-resource one) reach the agent with their code and a line saying what to do instead.
+
 ## AI credit control plane
 
 AI credits are in **preview**: Kaiten serves them only where its platform flag is on, and the charge

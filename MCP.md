@@ -110,6 +110,8 @@ curl http://localhost:8000/health
 - **A tool answers `Kaiten API 422 ...`, then lines `- body.<field>: ...`** — Kaiten refused the values
   sent, and each line names a field at fault and why. A refusal is an answer: the server logs it on one
   line, where an unexpected error is logged with its traceback.
+- **`limit_scope`, `sources`, `resource` or `kind="entitlement_resource"` answer `Kaiten API 404` or a
+  `422` naming the field** — per-resource and combined entitlements need Kaiten 26.12.0 or later.
 - **Every call fails to connect** — `KAITEN_API_BASE_URL` must be the gateway as seen *from the server*
   (inside Docker, not `localhost`). `GET /health` says whether it answers.
 - **Tools changed but the client shows the old ones** — restart the client; most cache the tool list.

@@ -6,6 +6,47 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Entitlements that count per resource, and combined entitlements. Their arguments need **Kaiten 26.12.0
+or later**, and the server now requires `kaitencloud` 1.4.0 or later. No tool is added: the server still has
+46, 20 of them reads.
+
+### Added
+
+- `kaiten_save_entitlement` takes `limit_scope` (`INSTANCE` or `RESOURCE`) and `sources`, a map of
+  entitlement slugs to weights that makes a combined entitlement. Both are set at creation; `sources` on an
+  existing combined entitlement replaces its sources and weights as a whole. Weights are sent as exact
+  decimal strings. What Kaiten would refuse (one source, an unknown or per-resource source, a weight out of
+  range, a change of scope, a reported entitlement made combined) is refused before anything is written.
+  The entitlement's projection, in `kaiten_get_catalog` too, shows `limit_scope`, `usage_source` and
+  `sources`.
+- `kaiten_get_usage` takes `instance`, `by_resource` (one row per resource, so that `min_percent`, `states`
+  and the order find the resources nearest their limit) and `resource` (one resource's counter). A
+  per-resource entitlement's row carries `resources {count, at_limit}`; a combined one's carries each
+  source's own usage, limit and weight, and `enforced: false`. The same rows appear in
+  `kaiten_get_instance` and `kaiten_get_customer`.
+- `kaiten_report_usage` takes `resource`: required for an entitlement that counts per resource, refused for
+  any other, checked before anything is sent. The answer is the resource's counter. A report past the
+  ceiling of resources is `rejected`, with how to free a place.
+- `kaiten_get_usage_reports` takes `resource`, and each report names the resource it counted for.
+- `kaiten_delete(kind="entitlement_resource", instance=..., entitlement=..., slug=<resource key>)` forgets
+  one resource's counter, after a preview of its counter and of how many resources the instance counts. It
+  answers `unchanged` when the key held no counter.
+
+### Changed
+
+- `kaiten_set_license_state(action="publish")` answers `rejected`, with the entitlements under `to_decide`
+  and what to do, when the console's License matrix still marks an entitlement "to decide" on the draft.
+- `kaiten_save_license` refuses to grant a combined entitlement before writing anything, and
+  `kaiten_report_usage` refuses to report on one; `kaiten_get_usage_reports` names the sources to read
+  instead of a combined entitlement's history.
+- A refusal Kaiten answers for these entitlements from any operation (`EntitlementIsCombined`,
+  `UnsupportedLimitScope`, `ResourceLimitReached`, `ResourceKeyRequired`, `ResourceKeyNotAllowed`,
+  `NotPerResource`, `CellsToDecide`) reaches the agent with a line saying what to do instead.
+- `kaiten_overview`, `kaiten_get_instance`, `kaiten_get_customer` and `kaiten_list_instances` no longer
+  count a combined entitlement as a reason for attention, as nothing is enforced on it; a per-resource one
+  says how many of its resources are at the limit.
+- The server's instructions describe the two kinds of entitlement.
+
 ## [0.5.0] - 2026-11-30
 
 AI credit tools, in preview: registered only with `KAITEN_MCP_ENABLE_AI=true`, and served by Kaiten only

@@ -12,14 +12,18 @@ version changes nobody until an instance is moved to it.
 from __future__ import annotations
 
 import asyncio
+import re
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from kaitencloud import CellsToDecideError
 from kaitencloud.types import (
     AggregationMethod,
     EntitlementType,
     LicenseType,
+    LimitScope,
     PricingType,
     ResetAnchor,
     ResetPeriod,
@@ -95,6 +99,12 @@ async def _prepare_grants(
         if spec is None:
             prepared[ent_slug] = None
         else:
+            if shapes.is_combined(definition):
+                raise ToolError(
+                    f"{ent_slug} is combined: its usage is the weighted sum of "
+                    f"{shapes.sources_text(definition)}, and its limit the weighted sum of theirs, so it is "
+                    "never granted. Grant its sources instead; nothing was written."
+                )
             value, overage = _parse_grant(spec)
             _check_type(definition, value)
             prepared[ent_slug] = (value, overage)
@@ -139,6 +149,54 @@ async def _grants_of(license_slug: str) -> dict[str, Any]:
     return {
         g.entitlement_slug: g for g in await sdk.kaiten().licenses.list_entitlements(license_slug)
     }
+
+
+WEIGHT = re.compile(r"[0-9]{1,8}(\.[0-9]{1,10})?")
+
+
+def _weight(raw: Any, source: str) -> str:
+    """A source's weight as the exact decimal Kaiten stores: 0.4 is '0.4', never 0.40000000000000002."""
+    if isinstance(raw, bool) or not isinstance(raw, int | float | str):
+        raise ToolError(f"The weight of {source} must be a number or a decimal string, e.g. 0.5.")
+    try:
+        text = format(Decimal(str(raw).strip()), "f")
+    except InvalidOperation:
+        text = ""
+    if not WEIGHT.fullmatch(text) or Decimal(text) <= 0:
+        raise ToolError(
+            f"The weight of {source}, {raw!r}, is not one Kaiten takes: strictly positive, up to 8 "
+            "integer digits and 10 decimals, e.g. 1, 0.5 or '0.0001'."
+        )
+    return text
+
+
+async def _sources(
+    sources: dict[str, Any], catalog: dict[str, Any], *, ai_enabled: bool
+) -> list[dict[str, str]]:
+    """A combined entitlement's sources, checked against the catalogue before anything is written."""
+    if len(sources) < 2:
+        raise ToolError(
+            "A combined entitlement sums at least two sources: pass sources={'<entitlement>': weight, ...}."
+        )
+    out = []
+    for raw_slug, raw_weight in sources.items():
+        src = shapes.slug(raw_slug, "source entitlement")
+        definition = catalog.get(src)
+        if definition is None:
+            raise ToolError(f"No entitlement {src!r} to combine. Create it first.")
+        ai_policy.require_available(definition, enabled=ai_enabled)
+        if shapes.is_combined(definition) or shapes.is_per_resource(definition):
+            raise ToolError(
+                f"{src} cannot be a source: a combined entitlement sums counters that apply to the whole "
+                f"instance, and {src} "
+                + (
+                    "is combined itself."
+                    if shapes.is_combined(definition)
+                    else "counts per resource."
+                )
+            )
+        out.append({"entitlementSlug": src, "weight": _weight(raw_weight, src)})
+    return out
 
 
 # How a version is sold, which a public catalogue offers and a checkout charges: the SDK's argument
@@ -326,9 +384,39 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 description="The complete list of group slugs it belongs to; missing groups are created"
             ),
         ] = None,
+        limit_scope: Annotated[
+            LimitScope | None,
+            Field(
+                description=(
+                    "What a NUMBER quota's limit applies to, set at creation and never changed. INSTANCE (the "
+                    "default): one counter per instance. RESOURCE: one counter per resource of the instance (a "
+                    "project, a site, a workspace), each measured against the same limit, reported with "
+                    "kaiten_report_usage(resource=...). A per-resource entitlement cannot be priced as metered "
+                    "usage, nor be a source of a combined one"
+                )
+            ),
+        ] = None,
+        sources: Annotated[
+            dict[str, int | float | str] | None,
+            Field(
+                description=(
+                    "Makes it a combined entitlement, set at creation: one figure that is the weighted sum of the "
+                    "usage of other entitlements, e.g. {'orders': 1, 'reservations': 0.5} (a weight is what one "
+                    "unit of the source is worth, up to 10 decimals). At least two NUMBER or AI credit "
+                    "entitlements that count per instance, aggregated by SUM or COUNT, on one reset window, which "
+                    "it takes. It is shown, never enforced: never granted, reported, priced or boosted. On an "
+                    "existing combined entitlement, replaces its sources and weights as a whole, which re-values "
+                    "what every instance reads at once"
+                )
+            ),
+        ] = None,
     ) -> dict:
         """Define an entitlement in the catalog, or update the fields you pass on an existing one. groups sets its
-        group membership exactly. Reports created / updated / unchanged with the changes."""
+        group membership exactly. Reports created / updated / unchanged with the changes.
+        Two kinds are chosen at creation, for good: limit_scope='RESOURCE' keeps one counter per resource of an
+        instance ("10 projects, each with at most 5 seats"), and sources makes a combined entitlement ("orders and
+        reservations as one figure"), read per instance with kaiten_get_usage. To change either, create a new
+        entitlement."""
         k = sdk.kaiten()
         eslug = shapes.slug(entitlement, "entitlement")
         given = shapes.drop_none(
@@ -351,10 +439,43 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             raise ToolError("This entitlement type is not available in this MCP deployment.")
         cur = await sdk.get_or_none(k.entitlements.get(eslug))
         ai_policy.require_available(cur, enabled=ai_enabled)
+        combined = sources is not None or shapes.is_combined(cur)
+        if sources is not None and type is None and cur is None:
+            type = "NUMBER"  # a combined entitlement is a NUMBER
+            given["type"] = type
         effective_type = type or (cur.type if cur else None)
         effective_aggregation = aggregation or (cur.aggregation_method if cur else None) or "SUM"
         if effective_type == "NUMBER_AI_CREDIT" and effective_aggregation != "SUM":
             raise ToolError("NUMBER_AI_CREDIT entitlements require SUM aggregation.")
+        if cur is not None and limit_scope and limit_scope != (cur.limit_scope or "INSTANCE"):
+            raise ToolError(
+                f"{eslug} counts per {(cur.limit_scope or 'INSTANCE').lower()}, which is set at creation and never "
+                "changes. Create a new entitlement with the limit_scope you want; nothing was written."
+            )
+        if cur is not None and sources is not None and not shapes.is_combined(cur):
+            raise ToolError(
+                f"{eslug} is reported by your code, which is set at creation and never changes: it cannot become "
+                "combined. Create a new entitlement with sources; nothing was written."
+            )
+        if combined:
+            if effective_type not in (None, "NUMBER"):
+                raise ToolError("A combined entitlement is a NUMBER entitlement.")
+            if limit_scope == "RESOURCE":
+                raise ToolError(
+                    "A combined entitlement counts per instance: it sums counters that apply to the whole "
+                    "instance, so it cannot count per resource."
+                )
+            if warning_threshold_percent:
+                raise ToolError(
+                    "A combined entitlement raises no warning: it is shown, never enforced. Leave "
+                    "warning_threshold_percent out, or 0."
+                )
+        wanted_sources = None
+        if sources is not None:
+            catalog = {e.slug: e for e in await k.entitlements.list()}
+            wanted_sources = await _sources(sources, catalog, ai_enabled=ai_enabled)
+        if type == "NUMBER_AI_CREDIT" and limit_scope == "RESOURCE":
+            raise ToolError("An AI credit pool counts per instance: it cannot count per resource.")
         status = "updated"
         if cur is None:
             if not name or not type:
@@ -363,27 +484,49 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 )
             if type in shapes.METERED:
                 given.setdefault("aggregation_method", "SUM")
-            cur = await k.entitlements.create(slug=eslug, **given)
+            extra: dict[str, Any] = {}
+            if limit_scope:
+                extra["limit_scope"] = limit_scope
+            if wanted_sources is not None:
+                extra.update(usage_source="COMBINED_USAGE", sources=wanted_sources)
+            cur = await k.entitlements.create(slug=eslug, **given, **extra)
             status = "created"
-        elif any(getattr(cur, f) != v for f, v in given.items()):
-            fields = (
-                "name",
-                "description",
-                "type",
-                "aggregation_method",
-                "reset_period",
-                "reset_anchor",
-                "unit_singular",
-                "unit_plural",
-                "sale_unit_singular",
-                "sale_unit_plural",
-                "sale_unit_factor",
-                "warning_threshold_percent",
-                "user_facing",
-                "display_order",
-                "icon",
-            )
-            await k.entitlements.update(eslug, **{**{f: getattr(cur, f) for f in fields}, **given})
+        else:
+            stored_sources = [
+                {"entitlementSlug": src.entitlement_slug, "weight": src.weight}
+                for src in cur.sources or []
+            ]
+            new_sources = wanted_sources is not None and [
+                (x["entitlementSlug"], Decimal(x["weight"])) for x in wanted_sources
+            ] != [(x["entitlementSlug"], Decimal(x["weight"] or "1")) for x in stored_sources]
+            if new_sources or any(getattr(cur, f) != v for f, v in given.items()):
+                fields = (
+                    "name",
+                    "description",
+                    "type",
+                    "aggregation_method",
+                    "reset_period",
+                    "reset_anchor",
+                    "unit_singular",
+                    "unit_plural",
+                    "sale_unit_singular",
+                    "sale_unit_plural",
+                    "sale_unit_factor",
+                    "warning_threshold_percent",
+                    "user_facing",
+                    "display_order",
+                    "icon",
+                )
+                body = {**{f: getattr(cur, f) for f in fields}, **given}
+                if shapes.is_combined(cur):
+                    # Its window is its sources': sent back, the old one would be refused when they move.
+                    for f in ("reset_period", "reset_anchor"):
+                        if f not in given:
+                            body.pop(f)
+                    body["sources"] = (
+                        wanted_sources if wanted_sources is not None else stored_sources
+                    )
+                await k.entitlements.update(eslug, **body)
 
         if groups is not None:
             have = {g.slug for g in cur.entitlement_groups or []}
@@ -653,7 +796,9 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
     ) -> dict:
         """Move a license version through its lifecycle, or pin it as its plan's default version. The default of a
         public plan is the version its public catalogue offers, and a public plan without one is not listed.
-        Asking for the state it is already in reports 'unchanged'."""
+        Asking for the state it is already in reports 'unchanged'. A draft whose License matrix (in the console)
+        still marks an entitlement 'to decide' is not published: the answer is 'rejected' and names them under
+        to_decide; granting one on the version with kaiten_save_license clears its mark."""
         k = sdk.kaiten()
         lslug = shapes.slug(license, "license")
         cur = await sdk.require(k.licenses.get(lslug), f"license {lslug!r}")
@@ -669,7 +814,25 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
         ):
             return shapes.report("unchanged", "license", shapes.license_(cur, plan))
         if target:
-            await getattr(k.licenses, action)(lslug)
+            try:
+                await getattr(k.licenses, action)(lslug)
+            except CellsToDecideError as e:
+                undecided = e.entitlement_slugs
+                return shapes.report(
+                    "rejected",
+                    "license",
+                    shapes.license_(cur, plan),
+                    reason=f"{e.code}: {e.detail}",
+                    to_decide=undecided,
+                    notes=[
+                        "Nothing was published: the License matrix in the console marks "
+                        f"{', '.join(undecided) or 'an entitlement'} 'to decide' on this draft. For each, "
+                        f"either grant it with kaiten_save_license(license='{lslug}', grants={{...}}), which "
+                        "clears its mark, or have someone clear the mark in the console's License matrix "
+                        "if the version should not grant it (this server cannot read or clear the marks). "
+                        "Then publish again."
+                    ],
+                )
         else:
             await k.licenses.update(
                 lslug,
