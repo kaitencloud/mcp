@@ -83,7 +83,8 @@ need **Kaiten 26.12.0 or later**. They add arguments to existing tools, not tool
 | "How is project 4812 doing?" | `kaiten_get_usage(entitlement="seats-per-project", instance="tako-prod", resource="project:4812")` |
 | "Report 12 seats for project 4812" | `kaiten_report_usage(..., resource="project:4812", amount=12, behavior="set")` |
 | "Project 4812 is gone, forget its counter" | `kaiten_delete(kind="entitlement_resource", instance="tako-prod", entitlement="seats-per-project", slug="project:4812")`, then again with `confirm=true` |
-| "Why can't I publish this License version?" | `kaiten_set_license_state(action="publish")` answers `rejected` with the entitlements still `to_decide` |
+| "What is still to decide on this License version?" | `kaiten_get_catalog(plan="growth")`: a draft lists `to_decide`; `notes=true` adds each version's `entitlement_notes` |
+| "Why can't I publish this License version?" | `kaiten_set_license_state(action="publish")` answers `rejected` with the entitlements still `to_decide` and their notes |
 
 - **Per resource** (`limit_scope="RESOURCE"`): one counter per resource of an instance (a project, a site,
   a workspace), each measured against the same effective limit. A resource is the vendor's own key, 1 to
@@ -99,9 +100,14 @@ need **Kaiten 26.12.0 or later**. They add arguments to existing tools, not tool
   limit, `kaiten_save_license` refuses to grant it, `kaiten_report_usage` to report on it, and it has no
   usage history of its own. Passing new `sources` replaces them as a whole, which changes what every
   instance reads at once.
-- A License version whose License matrix, in the console, still marks an entitlement "to decide" is not
-  published. Granting the entitlement on the version clears its mark; the marks themselves are set and
-  cleared in the console only.
+- **The License matrix.** In the console, a person can write a note on a cell (an entitlement of a version)
+  and mark a draft's cell "to decide". `kaiten_get_catalog(plan=...)` lists a draft's cells still to decide
+  under `to_decide`, at the cost of one read per draft; `notes=true` adds every version's
+  `entitlement_notes` (`entitlement`, `note`, `to_decide`, `by`, `at`), at one read per version shown. Neither
+  key appears when there is nothing. A draft with a cell to decide is not published, and the refusal names the
+  cells with their notes. Granting the entitlement on the version clears its mark; no tool writes a note, nor
+  sets or lifts a mark: that stays in the console. On a Kaiten older than 26.12.0 the catalogue reads as
+  before.
 - Kaiten's other refusals of these entitlements (a price or a voucher boost on a combined one, a metered
   price on a per-resource one) reach the agent with their code and a line saying what to do instead.
 

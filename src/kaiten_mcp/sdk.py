@@ -172,8 +172,9 @@ NEXT_STEP = {
     "ResourceKeyNotAllowed": "This entitlement counts per instance: leave resource out.",
     "NotPerResource": "This entitlement counts per instance: it has no resources.",
     "CellsToDecide": (
-        "The console's License matrix marks these entitlements 'to decide' on the draft. Grant each with "
-        "kaiten_save_license, which clears its mark, or clear the mark in the console; then publish again."
+        "The License matrix marks these entitlements 'to decide' on the draft; kaiten_get_catalog(plan=...) "
+        "shows them with their notes. Grant each with kaiten_save_license, which clears its mark, or have the "
+        "mark lifted in the console (no tool writes marks); then publish again."
     ),
 }
 

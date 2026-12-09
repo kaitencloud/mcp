@@ -240,6 +240,35 @@ def _unpriced_note(terms: dict[str, Any]) -> list[str]:
     ]
 
 
+async def entitlement_notes(
+    license_slug: str, *, ai_enabled: bool, definitions: dict[str, Any] | None = None
+) -> list[Any]:
+    """The working notes on a version's cells, written in the console's License matrix.
+
+    None on a Kaiten older than 26.12.0, which has no notes: an empty list then.
+    """
+    notes = await sdk.get_or_none(sdk.kaiten().licenses.get_entitlement_notes(license_slug))
+    return [
+        n
+        for n in notes or []
+        if ai_policy.visible(
+            None, enabled=ai_enabled, definition=(definitions or {}).get(n.entitlement_slug)
+        )
+    ]
+
+
+def note_row(n: Any) -> dict[str, Any]:
+    return shapes.drop_none(
+        {
+            "entitlement": n.entitlement_slug,
+            "note": n.note or None,  # empty when the cell is only marked
+            "to_decide": True if n.to_decide else None,
+            "by": n.updated_by.name if n.updated_by else None,
+            "at": shapes.iso(n.updated_at),
+        }
+    )
+
+
 async def _version_view(
     lic: Any,
     instances: list[Any],
@@ -248,8 +277,22 @@ async def _version_view(
     plan: str | None,
     ai_enabled: bool = False,
     definitions: dict[str, Any] | None = None,
+    with_notes: bool = False,
+    with_marks: bool = False,
 ) -> dict:
+    """A version with its grants and instances.
+
+    with_marks reads, on a DRAFT, the cells still to decide (only a draft carries any); with_notes
+    reads every note of the version, whatever its state. Neither key appears when there is nothing.
+    """
     out = shapes.license_(lic, plan)
+    if with_notes or (with_marks and lic.lifecycle_state == "DRAFT"):
+        cells = await entitlement_notes(lic.slug, ai_enabled=ai_enabled, definitions=definitions)
+        undecided = [n.entitlement_slug for n in cells if n.to_decide]
+        if undecided:
+            out["to_decide"] = undecided
+        if with_notes and cells:
+            out["entitlement_notes"] = [note_row(n) for n in cells]
     # LicenseEntitlement.entitlementType is the original catalogue discriminator;
     # even older SDKs retain unknown string values. Do not require a new catalogue
     # read permission merely to render a license view (including after a write).
@@ -277,13 +320,27 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 description="A plan (license family slug): show every version with its state, instances and grants"
             ),
         ] = None,
+        notes: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Also read the working notes people wrote on each version's cells (an entitlement of a "
+                    "version) in the console's License matrix: why a cell is what it is, or what is still "
+                    "open. One more read per version shown"
+                )
+            ),
+        ] = False,
     ) -> dict:
         """What the organization sells. Without a plan: the entitlement catalog (with groups) and every plan's
         current version with its grants, as a plan comparison; a public plan says whether its public catalogue
         lists it, which takes a default version: without one, the current version is the highest PUBLISHED one,
         and nothing is listed. With a plan: its settings (public listing and the version listed, fallback plan,
         how its trials end) and its versions, oldest first, each with its lifecycle state, how it is sold, the
-        instances on it, and its grants."""
+        instances on it, and its grants. A DRAFT version lists under to_decide the entitlements its License matrix
+        still marks to decide: it cannot be published until each is granted (kaiten_save_license, which clears the
+        mark) or the mark is lifted in the console. With notes=true, each version also carries its
+        entitlement_notes: {entitlement, note, to_decide, by, at}. Notes and marks are written in the console
+        only; no tool writes them."""
         k = sdk.kaiten()
         instances = await k.instances.list()
         if plan:
@@ -292,13 +349,24 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 f"plan {plan!r}",
             )
             versions = sorted(fam.versions or [], key=lambda v: int(v.version))
+            # Notes carry no type: the stricter projection classifies them from the catalogue.
+            hide = None
+            if not ai_enabled and (notes or any(v.lifecycle_state == "DRAFT" for v in versions)):
+                hide = {e.slug: e for e in await k.entitlements.list()}
             return {
                 **shapes.plan_settings(fam),
                 **({"listed_version": shapes.listed_version(fam)} if fam.is_public else {}),
                 "current_version": fam.current_version.slug if fam.current_version else None,
                 "versions": await views.gather_bounded(
                     _version_view(
-                        v, instances, list_instances=True, plan=fam.slug, ai_enabled=ai_enabled
+                        v,
+                        instances,
+                        list_instances=True,
+                        plan=fam.slug,
+                        ai_enabled=ai_enabled,
+                        definitions=hide,
+                        with_notes=notes,
+                        with_marks=True,
                     )
                     for v in versions
                 ),
@@ -316,6 +384,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 plan=f.slug,
                 ai_enabled=ai_enabled,
                 definitions=definitions,
+                with_notes=notes,
             )
             for f in served
         )
@@ -643,7 +712,8 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
           the safe way to change pricing.
         - edit a version in place: license=<version slug>; changes every instance on that version immediately, and
           the answer lists them.
-        Grants not mentioned are kept; null removes one. pricing, requires_payment_method, trial_days and
+        Grants not mentioned are kept; null removes one. Granting an entitlement a draft marks to decide clears
+        that mark (kaiten_get_catalog shows the marks; no tool sets them). pricing, requires_payment_method, trial_days and
         self_serve_cta_url are the version's own; a plan's public listing and fallback plan are set with
         kaiten_save_plan_settings, and its prices with kaiten_save_prices. Scopes: write:licenses and
         read:entitlements, with read:instances to edit a version in place."""
@@ -797,8 +867,9 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
         """Move a license version through its lifecycle, or pin it as its plan's default version. The default of a
         public plan is the version its public catalogue offers, and a public plan without one is not listed.
         Asking for the state it is already in reports 'unchanged'. A draft whose License matrix (in the console)
-        still marks an entitlement 'to decide' is not published: the answer is 'rejected' and names them under
-        to_decide; granting one on the version with kaiten_save_license clears its mark."""
+        still marks an entitlement 'to decide' is not published: the answer is 'rejected', names them under
+        to_decide with their notes, and says what to do; granting one on the version with kaiten_save_license
+        clears its mark. kaiten_get_catalog(plan=...) shows a draft's to_decide before you try."""
         k = sdk.kaiten()
         lslug = shapes.slug(license, "license")
         cur = await sdk.require(k.licenses.get(lslug), f"license {lslug!r}")
@@ -817,20 +888,30 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             try:
                 await getattr(k.licenses, action)(lslug)
             except CellsToDecideError as e:
+                # Kaiten's refusal is the backstop, and the one answer no race can outdate: reading the
+                # marks first would cost every publish a call and still need it. Once refused, the
+                # notes say why each open cell is open.
                 undecided = e.entitlement_slugs
+                why = {
+                    n.entitlement_slug: n
+                    for n in await entitlement_notes(lslug, ai_enabled=ai_enabled)
+                    if n.entitlement_slug in undecided
+                }
                 return shapes.report(
                     "rejected",
                     "license",
                     shapes.license_(cur, plan),
                     reason=f"{e.code}: {e.detail}",
                     to_decide=undecided,
+                    entitlement_notes=[note_row(n) for n in why.values()] or None,
                     notes=[
-                        "Nothing was published: the License matrix in the console marks "
-                        f"{', '.join(undecided) or 'an entitlement'} 'to decide' on this draft. For each, "
-                        f"either grant it with kaiten_save_license(license='{lslug}', grants={{...}}), which "
-                        "clears its mark, or have someone clear the mark in the console's License matrix "
-                        "if the version should not grant it (this server cannot read or clear the marks). "
-                        "Then publish again."
+                        "Nothing was published: the License matrix marks "
+                        f"{', '.join(undecided) or 'an entitlement'} 'to decide' on this draft "
+                        "(entitlement_notes says why, where someone wrote it). For each, either grant it with "
+                        f"kaiten_save_license(license='{lslug}', grants={{...}}), which clears its mark, or, if "
+                        "the version should not grant it, have the mark lifted in the console's License "
+                        "matrix: no tool writes notes or marks. Then publish again. "
+                        f"kaiten_get_catalog(plan='{plan or '<plan>'}') shows what is still to decide."
                     ],
                 )
         else:

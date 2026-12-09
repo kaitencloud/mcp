@@ -40,6 +40,10 @@ The model, top down:
   counter per project, site or workspace of an instance, each against the same limit; usage is reported and
   read with resource=<your key>. Combined (sources): one figure, the weighted sum of other entitlements' usage,
   shown only: never granted, reported, priced or enforced; act on its sources.
+- A DRAFT License version may have cells (an entitlement of the version) marked 'to decide' in the console's
+  License matrix, and notes on its cells: kaiten_get_catalog(plan=...) shows them (notes=true for the notes).
+  It is not published while a cell is to decide; granting the entitlement clears the mark. Only the console
+  writes notes and marks.
 - What an Instance may use is its effective value: its License's grant with its add-ons, voucher boosts and
   entitlement exception applied. Usage is read against it; kaiten_get_catalog shows the License's grants alone.
 - Feature flags are evaluated through OpenFeature, with CEL targeting rules reading the customer's

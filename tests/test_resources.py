@@ -11,7 +11,7 @@ import json
 import httpx
 import pytest
 from test_billing import LICENSE, api, problem, sent
-from test_plans import version
+from test_plans import family, version
 from test_tools import (  # noqa: F401  -- fresh_client is autouse
     INSTANCE,
     STAMPS,
@@ -577,7 +577,12 @@ async def test_a_draft_with_cells_to_decide_is_not_published_and_says_what_to_do
     api(
         {
             ("GET", "/licenses/growth-v2"): draft,
-            ("GET", "/license-families"): [],
+            ("GET", "/license-families"): [family(draft)],
+            ("GET", "/licenses/growth-v2/entitlement-notes"): [
+                note("audit", "waiting for the security review", to_decide=True),
+                note("sso", "", to_decide=True),
+                note("seats", "priced as in v1"),
+            ],
             ("POST", "/licenses/growth-v2/publish"): (
                 409,
                 {
@@ -605,8 +610,102 @@ async def test_a_draft_with_cells_to_decide_is_not_published_and_says_what_to_do
     ).structured_content
     assert (out["status"], out["to_decide"]) == ("rejected", ["sso", "audit"])
     assert out["license"]["state"] == "DRAFT"
+    # The notes of the open cells say why they are open; the others are left out.
+    assert out["entitlement_notes"] == [
+        {
+            "entitlement": "audit",
+            "note": "waiting for the security review",
+            "to_decide": True,
+            "by": "Kenji",
+            "at": "2026-12-08T09:00:00Z",
+        },
+        {"entitlement": "sso", "to_decide": True, "by": "Kenji", "at": "2026-12-08T09:00:00Z"},
+    ]
     assert "kaiten_save_license(license='growth-v2'" in out["notes"][0]
-    assert "cannot read or clear the marks" in out["notes"][0]
+    assert "kaiten_get_catalog(plan='growth')" in out["notes"][0]
+    assert "no tool writes notes or marks" in out["notes"][0]
+
+
+def note(entitlement: str, text: str, *, to_decide: bool = False) -> dict:
+    """A note of the License matrix, as GET /licenses/{slug}/entitlement-notes answers it."""
+    who = {"id": "u1", "name": "Kenji"}
+    return {
+        "entitlementSlug": entitlement,
+        "note": text,
+        "toDecide": to_decide,
+        "createdBy": who,
+        "updatedBy": who,
+        "createdAt": "2026-12-08T09:00:00Z",
+        "updatedAt": "2026-12-08T09:00:00Z",
+    }
+
+
+def a_plan_with_a_draft(notes_v1=(), notes_v2=()) -> list[httpx.Request]:
+    v1 = version("growth", isDefault=True)
+    v2 = version("growth-v2", version="2", lifecycleState="DRAFT")
+    return api(
+        {
+            ("GET", "/instances"): [],
+            ("GET", "/license-families/growth"): family(v1, v2),
+            ("GET", "/licenses/growth/entitlements"): [],
+            ("GET", "/licenses/growth-v2/entitlements"): [],
+            ("GET", "/licenses/growth/entitlement-notes"): list(notes_v1),
+            ("GET", "/licenses/growth-v2/entitlement-notes"): list(notes_v2),
+        }
+    )
+
+
+async def test_a_plan_shows_what_its_draft_still_has_to_decide():
+    seen = a_plan_with_a_draft(
+        notes_v1=[note("seats", "priced as in the 2025 offer")],
+        notes_v2=[note("sso", "", to_decide=True), note("seats", "same as v1")],
+    )
+    out = (await call("kaiten_get_catalog", plan="growth")).structured_content
+    v1, v2 = out["versions"]
+    assert v2["to_decide"] == ["sso"]
+    # Without notes=true, only the draft's marks are read, and no key says there is nothing.
+    assert "entitlement_notes" not in v2 and "to_decide" not in v1 and "entitlement_notes" not in v1
+    read = [r.url.path for r in seen if r.url.path.endswith("/entitlement-notes")]
+    assert read == ["/api/licenses/growth-v2/entitlement-notes"]
+
+    seen = a_plan_with_a_draft(
+        notes_v1=[note("seats", "priced as in the 2025 offer")],
+        notes_v2=[note("sso", "", to_decide=True)],
+    )
+    out = (await call("kaiten_get_catalog", plan="growth", notes=True)).structured_content
+    v1, v2 = out["versions"]
+    assert v1["entitlement_notes"] == [
+        {
+            "entitlement": "seats",
+            "note": "priced as in the 2025 offer",
+            "by": "Kenji",
+            "at": "2026-12-08T09:00:00Z",
+        }
+    ]
+    assert v2["entitlement_notes"][0]["to_decide"] is True
+
+
+async def test_a_draft_without_notes_or_an_older_kaiten_adds_nothing():
+    a_plan_with_a_draft()
+    v1, v2 = (await call("kaiten_get_catalog", plan="growth", notes=True)).structured_content[
+        "versions"
+    ]
+    assert not {"to_decide", "entitlement_notes"} & (set(v1) | set(v2))
+
+    # A Kaiten before 26.12.0 has no notes route: the catalogue reads as it did.
+    v1 = version("growth", isDefault=True)
+    v2 = version("growth-v2", version="2", lifecycleState="DRAFT")
+    api(
+        {
+            ("GET", "/instances"): [],
+            ("GET", "/license-families/growth"): family(v1, v2),
+            ("GET", "/licenses/growth/entitlements"): [],
+            ("GET", "/licenses/growth-v2/entitlements"): [],
+        }
+    )
+    out = await call("kaiten_get_catalog", plan="growth")
+    assert not out.is_error
+    assert "to_decide" not in out.structured_content["versions"][1]
 
 
 async def test_a_price_on_a_per_resource_entitlement_is_refused_with_what_to_do_instead():
@@ -640,4 +739,6 @@ async def test_a_price_on_a_per_resource_entitlement_is_refused_with_what_to_do_
 def test_the_instructions_teach_both_kinds():
     assert "Per resource (limit_scope RESOURCE)" in server.INSTRUCTIONS
     assert "Combined (sources)" in server.INSTRUCTIONS
+    assert "kaiten_get_catalog(plan=...) shows them" in server.INSTRUCTIONS
+    assert "Only the console\n  writes notes and marks." in server.INSTRUCTIONS
     assert "never granted, reported, priced or enforced" in server.INSTRUCTIONS

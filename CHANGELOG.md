@@ -6,9 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-Entitlements that count per resource, and combined entitlements. Their arguments need **Kaiten 26.12.0
-or later**, and the server now requires `kaitencloud` 1.4.0 or later. No tool is added: the server still has
-46, 20 of them reads.
+Entitlements that count per resource, combined entitlements, and the License matrix's notes. Their
+arguments need **Kaiten 26.12.0 or later**, and the server now requires `kaitencloud` 1.4.0 or later. No
+tool is added: the server still has 46, 20 of them reads.
 
 ### Added
 
@@ -28,14 +28,20 @@ or later**, and the server now requires `kaitencloud` 1.4.0 or later. No tool is
   any other, checked before anything is sent. The answer is the resource's counter. A report past the
   ceiling of resources is `rejected`, with how to free a place.
 - `kaiten_get_usage_reports` takes `resource`, and each report names the resource it counted for.
+- `kaiten_get_catalog` reads the License matrix's notes: with a plan, each DRAFT version lists under
+  `to_decide` the entitlements still to decide, and `notes=true` adds each version's `entitlement_notes`
+  (`entitlement`, `note`, `to_decide`, `by`, `at`). Neither key appears when there is nothing, and a Kaiten
+  older than 26.12.0 reads as before. Notes and marks are written in the console only; no tool writes them.
 - `kaiten_delete(kind="entitlement_resource", instance=..., entitlement=..., slug=<resource key>)` forgets
   one resource's counter, after a preview of its counter and of how many resources the instance counts. It
   answers `unchanged` when the key held no counter.
 
 ### Changed
 
-- `kaiten_set_license_state(action="publish")` answers `rejected`, with the entitlements under `to_decide`
-  and what to do, when the console's License matrix still marks an entitlement "to decide" on the draft.
+- `kaiten_set_license_state(action="publish")` answers `rejected`, with the entitlements under `to_decide`,
+  their notes under `entitlement_notes`, and what to do, when the console's License matrix still marks an
+  entitlement "to decide" on the draft. Kaiten's refusal stays the check: the tool does not read the marks
+  before publishing.
 - `kaiten_save_license` refuses to grant a combined entitlement before writing anything, and
   `kaiten_report_usage` refuses to report on one; `kaiten_get_usage_reports` names the sources to read
   instead of a combined entitlement's history.
@@ -45,7 +51,8 @@ or later**, and the server now requires `kaitencloud` 1.4.0 or later. No tool is
 - `kaiten_overview`, `kaiten_get_instance`, `kaiten_get_customer` and `kaiten_list_instances` no longer
   count a combined entitlement as a reason for attention, as nothing is enforced on it; a per-resource one
   says how many of its resources are at the limit.
-- The server's instructions describe the two kinds of entitlement.
+- The server's instructions describe the two kinds of entitlement, and where a draft's cells to decide are
+  read.
 
 ## [0.5.0] - 2026-11-30
 
