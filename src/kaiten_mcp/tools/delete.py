@@ -14,7 +14,8 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
-from kaitencloud import ConflictError
+from fastmcp.exceptions import ToolError
+from kaitencloud import ConflictError, NotFoundError, UnprocessableEntityError
 from pydantic import Field
 
 from .. import ai_policy, sdk, shapes, views
@@ -30,6 +31,7 @@ Kind = Literal[
     "deployment_zone",
     "release",
     "component",
+    "entitlement_resource",
 ]
 
 # kind -> SDK resource holding get() and delete()
@@ -115,6 +117,88 @@ async def impact(kind: str, slug: str, resource: Any, *, ai_enabled: bool = Fals
     return {}
 
 
+async def _resource_count(instance: str, entitlement: str) -> int | None:
+    """How many resources hold a counter for the pair; None when the instance no longer holds it."""
+    try:
+        read = await sdk.kaiten().instances.get_usage(instance, entitlement)
+    except (NotFoundError, UnprocessableEntityError):
+        return None
+    return read.resources.count if read.resources else None
+
+
+async def _delete_resource(
+    instance: str | None, entitlement: str | None, key: str, confirm: bool, *, ai_enabled: bool
+) -> dict:
+    """Forget one resource's counter of an entitlement that counts per resource."""
+    if not instance or not entitlement:
+        raise ToolError(
+            "An entitlement_resource is named by its instance, its entitlement and its key: pass "
+            "instance=<instance slug>, entitlement=<entitlement slug> and slug=<resource key>."
+        )
+    k = sdk.kaiten()
+    rkey = shapes.resource_key(key)
+    inst = await views.instance(instance)
+    eslug = shapes.slug(entitlement, "entitlement")
+    definition = await sdk.require(k.entitlements.get(eslug), f"entitlement {eslug!r}")
+    ai_policy.require_available(definition, enabled=ai_enabled)
+    if not shapes.is_per_resource(definition):
+        raise ToolError(
+            f"{eslug} counts per instance (limit_scope {definition.limit_scope or 'INSTANCE'}): it has no "
+            "resource counters to forget. An instance's usage is corrected with "
+            "kaiten_report_usage(behavior='set')."
+        )
+    target = {"instance": inst.slug, "entitlement": eslug, "resource": rkey}
+    count = await _resource_count(inst.slug, eslug)
+    try:
+        read = await k.instances.get_resource_usage(inst.slug, eslug, rkey)
+        counter = shapes.plain(read.value)
+    except (NotFoundError, UnprocessableEntityError):
+        counter = None  # the instance no longer holds the entitlement: its resources outlive that
+    blast = shapes.drop_none(
+        {
+            "counter": counter,
+            "resources_counted": count,
+            "effect": (
+                "the counter is forgotten and frees a place under the ceiling of resources; the "
+                "entitlement then reads as its highest remaining resource; the resource's past reports "
+                "stay in the usage history; a later report for it starts a new counter at zero"
+            ),
+        }
+    )
+    if not confirm:
+        return shapes.report(
+            "preview",
+            "entitlement_resource",
+            target,
+            impact=blast,
+            notes=[
+                "Nothing was deleted. Call again with confirm=true once the object it counted for is gone "
+                "from your product. A key that holds no counter reads 0 here, and deleting it changes nothing."
+            ],
+        )
+    await k.instances.delete_entitlement_resource(inst.slug, eslug, rkey)
+    after = await _resource_count(inst.slug, eslug)
+    # Kaiten answers a deletion the same whether or not the key held a counter. A counter read
+    # above zero held one. At zero, the key may hold none, and the count of resources is the
+    # only sign of it: a report on the instance between the two reads can move that count, so
+    # an unmoved count is not proof, and the answer says so.
+    if not counter and count is not None and after is not None and after == count:
+        return shapes.report(
+            "unchanged",
+            "entitlement_resource",
+            target,
+            resources_counted=after,
+            notes=[
+                f"{rkey!r} most likely held no counter for {eslug} on {inst.slug}: it read 0 and the "
+                "number of resources counted did not move. Kaiten answers a deletion the same either way, "
+                "and deleting again is safe."
+            ],
+        )
+    return shapes.report(
+        "deleted", "entitlement_resource", target, impact=blast, resources_counted=after
+    )
+
+
 def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
     if not writes:
         return
@@ -122,18 +206,34 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
     @mcp.tool(annotations=DESTRUCTIVE)
     async def kaiten_delete(
         kind: Annotated[Kind, Field(description="What to delete")],
-        slug: Annotated[str, Field(description="Its slug")],
+        slug: Annotated[
+            str, Field(description="Its slug; for an entitlement_resource, the resource's key")
+        ],
         confirm: Annotated[
             bool,
             Field(
                 description="false (default): only report what the deletion would affect. true: delete"
             ),
         ] = False,
+        instance: Annotated[
+            str | None, Field(description="entitlement_resource only: the instance (slug)")
+        ] = None,
+        entitlement: Annotated[
+            str | None,
+            Field(description="entitlement_resource only: the per-resource entitlement (slug)"),
+        ] = None,
     ) -> dict:
         """Delete a customer, instance, license version, entitlement, group, flag, zone, release or component. Call it
         first without confirm to see what depends on it, then again with confirm=true. Kaiten refuses to delete what
         is still in use (a license an instance is on, a release a zone runs, an entitlement a license grants); that
-        comes back as 'rejected' with the dependents to deal with first."""
+        comes back as 'rejected' with the dependents to deal with first.
+        kind='entitlement_resource' forgets one resource's counter of an entitlement that counts per resource, once
+        the project, site or workspace it counted for is gone: pass instance, entitlement and the resource key as
+        slug. It frees a place under the ceiling of resources; the past reports stay in the usage history."""
+        if kind == "entitlement_resource":
+            return await _delete_resource(
+                instance, entitlement, slug, confirm, ai_enabled=ai_enabled
+            )
         resource_api = getattr(sdk.kaiten(), _RESOURCE[kind])
         s = shapes.slug(slug, kind)
         resource = await sdk.require(resource_api.get(s), f"{kind} {s!r}")

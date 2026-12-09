@@ -12,14 +12,18 @@ version changes nobody until an instance is moved to it.
 from __future__ import annotations
 
 import asyncio
+import re
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from kaitencloud import CellsToDecideError, PermissionDeniedError
 from kaitencloud.types import (
     AggregationMethod,
     EntitlementType,
     LicenseType,
+    LimitScope,
     PricingType,
     ResetAnchor,
     ResetPeriod,
@@ -95,6 +99,12 @@ async def _prepare_grants(
         if spec is None:
             prepared[ent_slug] = None
         else:
+            if shapes.is_combined(definition):
+                raise ToolError(
+                    f"{ent_slug} is combined: its usage is the weighted sum of "
+                    f"{shapes.sources_text(definition)}, and its limit the weighted sum of theirs, so it is "
+                    "never granted. Grant its sources instead; nothing was written."
+                )
             value, overage = _parse_grant(spec)
             _check_type(definition, value)
             prepared[ent_slug] = (value, overage)
@@ -141,6 +151,54 @@ async def _grants_of(license_slug: str) -> dict[str, Any]:
     }
 
 
+WEIGHT = re.compile(r"[0-9]{1,8}(\.[0-9]{1,10})?")
+
+
+def _weight(raw: Any, source: str) -> str:
+    """A source's weight as the exact decimal Kaiten stores: 0.4 is '0.4', never 0.40000000000000002."""
+    if isinstance(raw, bool) or not isinstance(raw, int | float | str):
+        raise ToolError(f"The weight of {source} must be a number or a decimal string, e.g. 0.5.")
+    try:
+        text = format(Decimal(str(raw).strip()), "f")
+    except InvalidOperation:
+        text = ""
+    if not WEIGHT.fullmatch(text) or Decimal(text) <= 0:
+        raise ToolError(
+            f"The weight of {source}, {raw!r}, is not one Kaiten takes: strictly positive, up to 8 "
+            "integer digits and 10 decimals, e.g. 1, 0.5 or '0.0001'."
+        )
+    return text
+
+
+async def _sources(
+    sources: dict[str, Any], catalog: dict[str, Any], *, ai_enabled: bool
+) -> list[dict[str, str]]:
+    """A combined entitlement's sources, checked against the catalogue before anything is written."""
+    if len(sources) < 2:
+        raise ToolError(
+            "A combined entitlement sums at least two sources: pass sources={'<entitlement>': weight, ...}."
+        )
+    out = []
+    for raw_slug, raw_weight in sources.items():
+        src = shapes.slug(raw_slug, "source entitlement")
+        definition = catalog.get(src)
+        if definition is None:
+            raise ToolError(f"No entitlement {src!r} to combine. Create it first.")
+        ai_policy.require_available(definition, enabled=ai_enabled)
+        if shapes.is_combined(definition) or shapes.is_per_resource(definition):
+            raise ToolError(
+                f"{src} cannot be a source: a combined entitlement sums counters that apply to the whole "
+                f"instance, and {src} "
+                + (
+                    "is combined itself."
+                    if shapes.is_combined(definition)
+                    else "counts per resource."
+                )
+            )
+        out.append({"entitlementSlug": src, "weight": _weight(raw_weight, src)})
+    return out
+
+
 # How a version is sold, which a public catalogue offers and a checkout charges: the SDK's argument
 # names, each also the License attribute that holds it.
 TERMS = ("pricing_type", "requires_payment_method", "trial_period_days", "self_serve_cta_url")
@@ -182,6 +240,58 @@ def _unpriced_note(terms: dict[str, Any]) -> list[str]:
     ]
 
 
+async def entitlement_notes(
+    license_slug: str, *, ai_enabled: bool, definitions: dict[str, Any] | None = None
+) -> list[Any]:
+    """The working notes on a version's cells, written in the console's License matrix.
+
+    None on a Kaiten older than 26.12.0, which has no notes: an empty list then.
+    """
+    notes = await sdk.get_or_none(sdk.kaiten().licenses.get_entitlement_notes(license_slug))
+    return [
+        n
+        for n in notes or []
+        if ai_policy.visible(
+            None, enabled=ai_enabled, definition=(definitions or {}).get(n.entitlement_slug)
+        )
+    ]
+
+
+async def cell_definitions(*, ai_enabled: bool) -> dict[str, Any] | None:
+    """The catalogue by slug, which tells the AI credit pools among the License matrix's cells.
+
+    A note or a mark names an entitlement and carries no type. With AI entitlements visible, nothing
+    is hidden and nothing is read: {}. The stricter projection classifies them from the catalogue,
+    and gets None when the token cannot read it: then no cell can be shown.
+    """
+    if ai_enabled:
+        return {}
+    try:
+        return {e.slug: e for e in await sdk.kaiten().entitlements.list()}
+    except PermissionDeniedError:
+        return None
+
+
+# Why a plan view, or a refused publication, shows no cell: the stricter projection could not
+# tell the AI credit pools among them.
+CELLS_UNAVAILABLE = (
+    "The cells still to decide and the notes are not shown: telling the AI credit entitlements "
+    "among them apart takes reading the catalogue (read:entitlements), which this token cannot."
+)
+
+
+def note_row(n: Any) -> dict[str, Any]:
+    return shapes.drop_none(
+        {
+            "entitlement": n.entitlement_slug,
+            "note": n.note or None,  # empty when the cell is only marked
+            "to_decide": True if n.to_decide else None,
+            "by": n.updated_by.name if n.updated_by else None,
+            "at": shapes.iso(n.updated_at),
+        }
+    )
+
+
 async def _version_view(
     lic: Any,
     instances: list[Any],
@@ -190,8 +300,22 @@ async def _version_view(
     plan: str | None,
     ai_enabled: bool = False,
     definitions: dict[str, Any] | None = None,
+    with_notes: bool = False,
+    with_marks: bool = False,
 ) -> dict:
+    """A version with its grants and instances.
+
+    with_marks reads, on a DRAFT, the cells still to decide (only a draft carries any); with_notes
+    reads every note of the version, whatever its state. Neither key appears when there is nothing.
+    """
     out = shapes.license_(lic, plan)
+    if with_notes or (with_marks and lic.lifecycle_state == "DRAFT"):
+        cells = await entitlement_notes(lic.slug, ai_enabled=ai_enabled, definitions=definitions)
+        undecided = [n.entitlement_slug for n in cells if n.to_decide]
+        if undecided:
+            out["to_decide"] = undecided
+        if with_notes and cells:
+            out["entitlement_notes"] = [note_row(n) for n in cells]
     # LicenseEntitlement.entitlementType is the original catalogue discriminator;
     # even older SDKs retain unknown string values. Do not require a new catalogue
     # read permission merely to render a license view (including after a write).
@@ -219,13 +343,28 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 description="A plan (license family slug): show every version with its state, instances and grants"
             ),
         ] = None,
+        notes: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Also read the working notes people wrote on each version's cells (an entitlement of a "
+                    "version) in the console's License matrix: why a cell is what it is, or what is still "
+                    "open. One more read per version shown"
+                )
+            ),
+        ] = False,
     ) -> dict:
         """What the organization sells. Without a plan: the entitlement catalog (with groups) and every plan's
         current version with its grants, as a plan comparison; a public plan says whether its public catalogue
         lists it, which takes a default version: without one, the current version is the highest PUBLISHED one,
         and nothing is listed. With a plan: its settings (public listing and the version listed, fallback plan,
         how its trials end) and its versions, oldest first, each with its lifecycle state, how it is sold, the
-        instances on it, and its grants."""
+        instances on it, and its grants. A DRAFT version lists under to_decide the entitlements its License matrix
+        still marks to decide: it cannot be published until each is granted (kaiten_save_license, which clears the
+        mark) or the mark is lifted in the console. With notes=true, each version also carries its
+        entitlement_notes: {entitlement, note, to_decide, by, at}. Notes and marks are written in the console
+        only; no tool writes them. Where AI credit entitlements are hidden and the token cannot read the catalogue,
+        to_decide_unavailable says why no cell is shown."""
         k = sdk.kaiten()
         instances = await k.instances.list()
         if plan:
@@ -234,16 +373,31 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 f"plan {plan!r}",
             )
             versions = sorted(fam.versions or [], key=lambda v: int(v.version))
+            # Notes carry no type: the stricter projection classifies them from the catalogue, read
+            # only when there are cells to show. A token that cannot read it still reads the plan,
+            # without the cells, as before there were any: the grants carry their own type.
+            hide: dict[str, Any] | None = {}
+            if notes or any(v.lifecycle_state == "DRAFT" for v in versions):
+                hide = await cell_definitions(ai_enabled=ai_enabled)
+            cells = hide is not None
             return {
                 **shapes.plan_settings(fam),
                 **({"listed_version": shapes.listed_version(fam)} if fam.is_public else {}),
                 "current_version": fam.current_version.slug if fam.current_version else None,
                 "versions": await views.gather_bounded(
                     _version_view(
-                        v, instances, list_instances=True, plan=fam.slug, ai_enabled=ai_enabled
+                        v,
+                        instances,
+                        list_instances=True,
+                        plan=fam.slug,
+                        ai_enabled=ai_enabled,
+                        definitions=hide or None,
+                        with_notes=notes and cells,
+                        with_marks=cells,
                     )
                     for v in versions
                 ),
+                **({} if cells else {"to_decide_unavailable": CELLS_UNAVAILABLE}),
             }
         ents, groups, families = await asyncio.gather(
             k.entitlements.list(), k.entitlement_groups.list(), k.license_families.list()
@@ -258,6 +412,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 plan=f.slug,
                 ai_enabled=ai_enabled,
                 definitions=definitions,
+                with_notes=notes,
             )
             for f in served
         )
@@ -326,9 +481,39 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 description="The complete list of group slugs it belongs to; missing groups are created"
             ),
         ] = None,
+        limit_scope: Annotated[
+            LimitScope | None,
+            Field(
+                description=(
+                    "What a NUMBER quota's limit applies to, set at creation and never changed. INSTANCE (the "
+                    "default): one counter per instance. RESOURCE: one counter per resource of the instance (a "
+                    "project, a site, a workspace), each measured against the same limit, reported with "
+                    "kaiten_report_usage(resource=...). A per-resource entitlement cannot be priced as metered "
+                    "usage, nor be a source of a combined one"
+                )
+            ),
+        ] = None,
+        sources: Annotated[
+            dict[str, int | float | str] | None,
+            Field(
+                description=(
+                    "Makes it a combined entitlement, set at creation: one figure that is the weighted sum of the "
+                    "usage of other entitlements, e.g. {'orders': 1, 'reservations': 0.5} (a weight is what one "
+                    "unit of the source is worth, up to 10 decimals). At least two NUMBER or AI credit "
+                    "entitlements that count per instance, aggregated by SUM or COUNT, on one reset window, which "
+                    "it takes. It is shown, never enforced: never granted, reported, priced or boosted. On an "
+                    "existing combined entitlement, replaces its sources and weights as a whole, which re-values "
+                    "what every instance reads at once"
+                )
+            ),
+        ] = None,
     ) -> dict:
         """Define an entitlement in the catalog, or update the fields you pass on an existing one. groups sets its
-        group membership exactly. Reports created / updated / unchanged with the changes."""
+        group membership exactly. Reports created / updated / unchanged with the changes.
+        Two kinds are chosen at creation, for good: limit_scope='RESOURCE' keeps one counter per resource of an
+        instance ("10 projects, each with at most 5 seats"), and sources makes a combined entitlement ("orders and
+        reservations as one figure"), read per instance with kaiten_get_usage. To change either, create a new
+        entitlement."""
         k = sdk.kaiten()
         eslug = shapes.slug(entitlement, "entitlement")
         given = shapes.drop_none(
@@ -351,10 +536,43 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             raise ToolError("This entitlement type is not available in this MCP deployment.")
         cur = await sdk.get_or_none(k.entitlements.get(eslug))
         ai_policy.require_available(cur, enabled=ai_enabled)
+        combined = sources is not None or shapes.is_combined(cur)
+        if sources is not None and type is None and cur is None:
+            type = "NUMBER"  # a combined entitlement is a NUMBER
+            given["type"] = type
         effective_type = type or (cur.type if cur else None)
         effective_aggregation = aggregation or (cur.aggregation_method if cur else None) or "SUM"
         if effective_type == "NUMBER_AI_CREDIT" and effective_aggregation != "SUM":
             raise ToolError("NUMBER_AI_CREDIT entitlements require SUM aggregation.")
+        if cur is not None and limit_scope and limit_scope != (cur.limit_scope or "INSTANCE"):
+            raise ToolError(
+                f"{eslug} counts per {(cur.limit_scope or 'INSTANCE').lower()}, which is set at creation and never "
+                "changes. Create a new entitlement with the limit_scope you want; nothing was written."
+            )
+        if cur is not None and sources is not None and not shapes.is_combined(cur):
+            raise ToolError(
+                f"{eslug} is reported by your code, which is set at creation and never changes: it cannot become "
+                "combined. Create a new entitlement with sources; nothing was written."
+            )
+        if combined:
+            if effective_type not in (None, "NUMBER"):
+                raise ToolError("A combined entitlement is a NUMBER entitlement.")
+            if limit_scope == "RESOURCE":
+                raise ToolError(
+                    "A combined entitlement counts per instance: it sums counters that apply to the whole "
+                    "instance, so it cannot count per resource."
+                )
+            if warning_threshold_percent:
+                raise ToolError(
+                    "A combined entitlement raises no warning: it is shown, never enforced. Leave "
+                    "warning_threshold_percent out, or 0."
+                )
+        wanted_sources = None
+        if sources is not None:
+            catalog = {e.slug: e for e in await k.entitlements.list()}
+            wanted_sources = await _sources(sources, catalog, ai_enabled=ai_enabled)
+        if type == "NUMBER_AI_CREDIT" and limit_scope == "RESOURCE":
+            raise ToolError("An AI credit pool counts per instance: it cannot count per resource.")
         status = "updated"
         if cur is None:
             if not name or not type:
@@ -363,27 +581,49 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 )
             if type in shapes.METERED:
                 given.setdefault("aggregation_method", "SUM")
-            cur = await k.entitlements.create(slug=eslug, **given)
+            extra: dict[str, Any] = {}
+            if limit_scope:
+                extra["limit_scope"] = limit_scope
+            if wanted_sources is not None:
+                extra.update(usage_source="COMBINED_USAGE", sources=wanted_sources)
+            cur = await k.entitlements.create(slug=eslug, **given, **extra)
             status = "created"
-        elif any(getattr(cur, f) != v for f, v in given.items()):
-            fields = (
-                "name",
-                "description",
-                "type",
-                "aggregation_method",
-                "reset_period",
-                "reset_anchor",
-                "unit_singular",
-                "unit_plural",
-                "sale_unit_singular",
-                "sale_unit_plural",
-                "sale_unit_factor",
-                "warning_threshold_percent",
-                "user_facing",
-                "display_order",
-                "icon",
-            )
-            await k.entitlements.update(eslug, **{**{f: getattr(cur, f) for f in fields}, **given})
+        else:
+            stored_sources = [
+                {"entitlementSlug": src.entitlement_slug, "weight": src.weight}
+                for src in cur.sources or []
+            ]
+            new_sources = wanted_sources is not None and [
+                (x["entitlementSlug"], Decimal(x["weight"])) for x in wanted_sources
+            ] != [(x["entitlementSlug"], Decimal(x["weight"] or "1")) for x in stored_sources]
+            if new_sources or any(getattr(cur, f) != v for f, v in given.items()):
+                fields = (
+                    "name",
+                    "description",
+                    "type",
+                    "aggregation_method",
+                    "reset_period",
+                    "reset_anchor",
+                    "unit_singular",
+                    "unit_plural",
+                    "sale_unit_singular",
+                    "sale_unit_plural",
+                    "sale_unit_factor",
+                    "warning_threshold_percent",
+                    "user_facing",
+                    "display_order",
+                    "icon",
+                )
+                body = {**{f: getattr(cur, f) for f in fields}, **given}
+                if shapes.is_combined(cur):
+                    # Its window is its sources': sent back, the old one would be refused when they move.
+                    for f in ("reset_period", "reset_anchor"):
+                        if f not in given:
+                            body.pop(f)
+                    body["sources"] = (
+                        wanted_sources if wanted_sources is not None else stored_sources
+                    )
+                await k.entitlements.update(eslug, **body)
 
         if groups is not None:
             have = {g.slug for g in cur.entitlement_groups or []}
@@ -500,7 +740,8 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
           the safe way to change pricing.
         - edit a version in place: license=<version slug>; changes every instance on that version immediately, and
           the answer lists them.
-        Grants not mentioned are kept; null removes one. pricing, requires_payment_method, trial_days and
+        Grants not mentioned are kept; null removes one. Granting an entitlement a draft marks to decide clears
+        that mark (kaiten_get_catalog shows the marks; no tool sets them). pricing, requires_payment_method, trial_days and
         self_serve_cta_url are the version's own; a plan's public listing and fallback plan are set with
         kaiten_save_plan_settings, and its prices with kaiten_save_prices. Scopes: write:licenses and
         read:entitlements, with read:instances to edit a version in place."""
@@ -653,7 +894,10 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
     ) -> dict:
         """Move a license version through its lifecycle, or pin it as its plan's default version. The default of a
         public plan is the version its public catalogue offers, and a public plan without one is not listed.
-        Asking for the state it is already in reports 'unchanged'."""
+        Asking for the state it is already in reports 'unchanged'. A draft whose License matrix (in the console)
+        still marks an entitlement 'to decide' is not published: the answer is 'rejected', names them under
+        to_decide with their notes, and says what to do; granting one on the version with kaiten_save_license
+        clears its mark. kaiten_get_catalog(plan=...) shows a draft's to_decide before you try."""
         k = sdk.kaiten()
         lslug = shapes.slug(license, "license")
         cur = await sdk.require(k.licenses.get(lslug), f"license {lslug!r}")
@@ -669,7 +913,54 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
         ):
             return shapes.report("unchanged", "license", shapes.license_(cur, plan))
         if target:
-            await getattr(k.licenses, action)(lslug)
+            try:
+                await getattr(k.licenses, action)(lslug)
+            except CellsToDecideError as e:
+                # Kaiten's refusal is the backstop, and the one answer no race can outdate: reading the
+                # marks first would cost every publish a call and still need it. Once refused, the
+                # notes say why each open cell is open.
+                # The stricter projection shows only the cells it can tell are not AI credit pools;
+                # Kaiten's detail names every one, so it is left out when any is hidden.
+                definitions = await cell_definitions(ai_enabled=ai_enabled)
+                undecided = [
+                    s
+                    for s in e.entitlement_slugs
+                    if definitions is not None
+                    and ai_policy.visible(None, enabled=ai_enabled, definition=definitions.get(s))
+                ]
+                hidden = len(undecided) != len(e.entitlement_slugs)
+                why = (
+                    {}
+                    if definitions is None
+                    else {
+                        n.entitlement_slug: n
+                        for n in await entitlement_notes(
+                            lslug, ai_enabled=ai_enabled, definitions=definitions
+                        )
+                        if n.entitlement_slug in undecided
+                    }
+                )
+                marked = ", ".join(undecided) if undecided else "an entitlement"
+                if hidden and undecided:
+                    marked += ", and entitlements this deployment does not show,"
+                return shapes.report(
+                    "rejected",
+                    "license",
+                    shapes.license_(cur, plan),
+                    reason=e.code if hidden else f"{e.code}: {e.detail}",
+                    to_decide=undecided,
+                    entitlement_notes=[note_row(n) for n in why.values()] or None,
+                    to_decide_unavailable=CELLS_UNAVAILABLE if definitions is None else None,
+                    notes=[
+                        "Nothing was published: the License matrix marks "
+                        f"{marked} 'to decide' on this draft "
+                        "(entitlement_notes says why, where someone wrote it). For each, either grant it with "
+                        f"kaiten_save_license(license='{lslug}', grants={{...}}), which clears its mark, or, if "
+                        "the version should not grant it, have the mark lifted in the console's License "
+                        "matrix: no tool writes notes or marks. Then publish again. "
+                        f"kaiten_get_catalog(plan='{plan or '<plan>'}') shows what is still to decide."
+                    ],
+                )
         else:
             await k.licenses.update(
                 lslug,

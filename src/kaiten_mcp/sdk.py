@@ -147,6 +147,38 @@ async def call_unwrapped_with_headers(
     return api.decode(response), response.headers
 
 
+# What an agent does next after a refusal Kaiten 26.12.0 answers from more than one operation, by the
+# last segment of its code (<Operation>.<reason>). The tools that meet one routinely say it in their own
+# answer; this is for the others: a grant, a price, an add-on, a voucher or an exception.
+NEXT_STEP = {
+    "EntitlementIsCombined": (
+        "This entitlement is combined: its usage is the weighted sum of its sources', computed when read. "
+        "It is never granted, reported, priced, boosted or given an exception, and has no usage history: "
+        "do this on its sources instead (kaiten_get_catalog lists them under sources)."
+    ),
+    "UnsupportedLimitScope": (
+        "This entitlement counts per resource, and a metered or overage price cannot meter it: an "
+        "invoice has no line per resource. Meter an entitlement that counts per instance, or sell this "
+        "one through the version's flat fee."
+    ),
+    "ResourceLimitReached": (
+        "The instance already counts as many resources of this entitlement as Kaiten allows. Forget the "
+        "counter of a resource that no longer exists with kaiten_delete(kind='entitlement_resource') to "
+        "free a place."
+    ),
+    "ResourceKeyRequired": (
+        "This entitlement counts per resource: pass resource=<key> to say which one the usage counts for."
+    ),
+    "ResourceKeyNotAllowed": "This entitlement counts per instance: leave resource out.",
+    "NotPerResource": "This entitlement counts per instance: it has no resources.",
+    "CellsToDecide": (
+        "The License matrix marks these entitlements 'to decide' on the draft; kaiten_get_catalog(plan=...) "
+        "shows them with their notes. Grant each with kaiten_save_license, which clears its mark, or have the "
+        "mark lifted in the console (no tool writes marks); then publish again."
+    ),
+}
+
+
 def describe(e: APIStatusError) -> str:
     message = f"Kaiten API {e.status_code} {e.code or ''}: {e.detail or e.title or ''}".replace(
         "  ", " "
@@ -156,6 +188,9 @@ def describe(e: APIStatusError) -> str:
     for err in e.errors or []:
         where = getattr(err, "location", None) or ""
         message += f"\n  - {where}: {getattr(err, 'message', err)}"
+    hint = NEXT_STEP.get((e.code or "").rpartition(".")[2])
+    if hint:
+        message += f"\n{hint}"
     return message
 
 
