@@ -10,6 +10,7 @@ import json
 
 import httpx
 import pytest
+from fastmcp import Client
 from test_billing import LICENSE, api, problem, sent
 from test_plans import family, version
 from test_tools import (  # noqa: F401  -- fresh_client is autouse
@@ -216,6 +217,31 @@ async def test_new_weights_replace_the_sources_and_leave_the_window_to_them():
     ).structured_content
     assert out["status"] == "unchanged"
     assert sent(seen, "PUT", f"entitlements/{BOTH}") == []
+
+
+async def test_a_counter_read_above_zero_is_deleted_even_when_the_count_does_not_move():
+    # A report opens another resource between the two reads: the count stays at 3, but the
+    # counter read 2 before the deletion, so it held one and was forgotten.
+    world(
+        {
+            ("GET", f"{PAIR}/usage"): usage(SEATS, 5, 5, resources={"count": 3, "atLimit": 1}),
+            ("GET", f"{PAIR}/resources/project-1/usage"): usage(
+                SEATS, 2, 5, resourceKey="project-1"
+            ),
+            ("DELETE", f"{PAIR}/resources/project-1"): (204, None),
+        }
+    )
+    done = (
+        await call(
+            "kaiten_delete",
+            kind="entitlement_resource",
+            slug="project-1",
+            instance="tako-prod",
+            entitlement=SEATS,
+            confirm=True,
+        )
+    ).structured_content
+    assert done["status"] == "deleted"
 
 
 @pytest.mark.parametrize(
@@ -624,6 +650,81 @@ async def test_a_draft_with_cells_to_decide_is_not_published_and_says_what_to_do
     assert "kaiten_save_license(license='growth-v2'" in out["notes"][0]
     assert "kaiten_get_catalog(plan='growth')" in out["notes"][0]
     assert "no tool writes notes or marks" in out["notes"][0]
+
+
+async def call_strict(tool: str, **args):
+    """A tool of the stricter projection, which omits and refuses AI credit entitlements."""
+    async with Client(server.build(writes=True, hide_ai_entitlements=True)) as c:
+        return await c.call_tool(tool, args, raise_on_error=False)
+
+
+def refused_publication(entitlements) -> dict:
+    """A draft with an ordinary cell and an AI credit pool still to decide, and the catalogue."""
+    draft = version("growth-v2", version="2", lifecycleState="DRAFT")
+    return {
+        ("GET", "/licenses/growth-v2"): draft,
+        ("GET", "/license-families"): [family(draft)],
+        ("GET", "/entitlements"): entitlements,
+        ("GET", "/licenses/growth-v2/entitlement-notes"): [
+            note("audit", "waiting for the security review", to_decide=True),
+            note("credits", "pool size for v2?", to_decide=True),
+        ],
+        ("POST", "/licenses/growth-v2/publish"): (
+            409,
+            {
+                "status": 409,
+                "code": "PublishLicense.CellsToDecide",
+                "detail": 'License "growth-v2" has entitlements still to decide (audit, credits)',
+                "errors": [
+                    {"location": "entitlement", "message": "to decide", "value": "audit"},
+                    {"location": "entitlement", "message": "to decide", "value": "credits"},
+                ],
+            },
+        ),
+    }
+
+
+async def test_a_refused_publication_shows_no_ai_credit_pool_where_they_are_hidden():
+    api(refused_publication([ent("audit"), ent("credits", type="NUMBER_AI_CREDIT")]))
+    out = (
+        await call_strict("kaiten_set_license_state", license="growth-v2", action="publish")
+    ).structured_content
+    assert (out["status"], out["to_decide"]) == ("rejected", ["audit"])
+    assert [n["entitlement"] for n in out["entitlement_notes"]] == ["audit"]
+    # Kaiten's detail names every cell: the code alone stands for it.
+    assert out["reason"] == "PublishLicense.CellsToDecide"
+    assert "credits" not in json.dumps(out)
+    assert "entitlements this deployment does not show" in out["notes"][0]
+
+
+async def test_cells_are_left_out_where_the_catalogue_cannot_be_read_to_hide_them():
+    api(refused_publication(problem(403, "Auth.MissingScope", "read:entitlements")))
+    out = (
+        await call_strict("kaiten_set_license_state", license="growth-v2", action="publish")
+    ).structured_content
+    assert (out["status"], out["to_decide"]) == ("rejected", [])
+    assert "read:entitlements" in out["to_decide_unavailable"]
+    assert "credits" not in json.dumps(out) and "audit" not in json.dumps(out)
+
+    # A plan still reads, as it did before there were cells: its grants carry their own type.
+    v1 = version("growth", isDefault=True)
+    v2 = version("growth-v2", version="2", lifecycleState="DRAFT")
+    seen = api(
+        {
+            ("GET", "/instances"): [],
+            ("GET", "/license-families/growth"): family(v1, v2),
+            ("GET", "/licenses/growth/entitlements"): [],
+            ("GET", "/licenses/growth-v2/entitlements"): [],
+            ("GET", "/entitlements"): problem(403, "Auth.MissingScope", "read:entitlements"),
+            ("GET", "/licenses/growth-v2/entitlement-notes"): [note("audit", "", to_decide=True)],
+        }
+    )
+    out = await call_strict("kaiten_get_catalog", plan="growth", notes=True)
+    assert not out.is_error, out
+    v1_view, v2_view = out.structured_content["versions"]
+    assert not {"to_decide", "entitlement_notes"} & (set(v1_view) | set(v2_view))
+    assert "read:entitlements" in out.structured_content["to_decide_unavailable"]
+    assert not [r for r in seen if r.url.path.endswith("/entitlement-notes")]
 
 
 def note(entitlement: str, text: str, *, to_decide: bool = False) -> dict:

@@ -18,7 +18,7 @@ from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from kaitencloud import CellsToDecideError
+from kaitencloud import CellsToDecideError, PermissionDeniedError
 from kaitencloud.types import (
     AggregationMethod,
     EntitlementType,
@@ -257,6 +257,29 @@ async def entitlement_notes(
     ]
 
 
+async def cell_definitions(*, ai_enabled: bool) -> dict[str, Any] | None:
+    """The catalogue by slug, which tells the AI credit pools among the License matrix's cells.
+
+    A note or a mark names an entitlement and carries no type. With AI entitlements visible, nothing
+    is hidden and nothing is read: {}. The stricter projection classifies them from the catalogue,
+    and gets None when the token cannot read it: then no cell can be shown.
+    """
+    if ai_enabled:
+        return {}
+    try:
+        return {e.slug: e for e in await sdk.kaiten().entitlements.list()}
+    except PermissionDeniedError:
+        return None
+
+
+# Why a plan view, or a refused publication, shows no cell: the stricter projection could not
+# tell the AI credit pools among them.
+CELLS_UNAVAILABLE = (
+    "The cells still to decide and the notes are not shown: telling the AI credit entitlements "
+    "among them apart takes reading the catalogue (read:entitlements), which this token cannot."
+)
+
+
 def note_row(n: Any) -> dict[str, Any]:
     return shapes.drop_none(
         {
@@ -340,7 +363,8 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
         still marks to decide: it cannot be published until each is granted (kaiten_save_license, which clears the
         mark) or the mark is lifted in the console. With notes=true, each version also carries its
         entitlement_notes: {entitlement, note, to_decide, by, at}. Notes and marks are written in the console
-        only; no tool writes them."""
+        only; no tool writes them. Where AI credit entitlements are hidden and the token cannot read the catalogue,
+        to_decide_unavailable says why no cell is shown."""
         k = sdk.kaiten()
         instances = await k.instances.list()
         if plan:
@@ -349,10 +373,13 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 f"plan {plan!r}",
             )
             versions = sorted(fam.versions or [], key=lambda v: int(v.version))
-            # Notes carry no type: the stricter projection classifies them from the catalogue.
-            hide = None
-            if not ai_enabled and (notes or any(v.lifecycle_state == "DRAFT" for v in versions)):
-                hide = {e.slug: e for e in await k.entitlements.list()}
+            # Notes carry no type: the stricter projection classifies them from the catalogue, read
+            # only when there are cells to show. A token that cannot read it still reads the plan,
+            # without the cells, as before there were any: the grants carry their own type.
+            hide: dict[str, Any] | None = {}
+            if notes or any(v.lifecycle_state == "DRAFT" for v in versions):
+                hide = await cell_definitions(ai_enabled=ai_enabled)
+            cells = hide is not None
             return {
                 **shapes.plan_settings(fam),
                 **({"listed_version": shapes.listed_version(fam)} if fam.is_public else {}),
@@ -364,12 +391,13 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                         list_instances=True,
                         plan=fam.slug,
                         ai_enabled=ai_enabled,
-                        definitions=hide,
-                        with_notes=notes,
-                        with_marks=True,
+                        definitions=hide or None,
+                        with_notes=notes and cells,
+                        with_marks=cells,
                     )
                     for v in versions
                 ),
+                **({} if cells else {"to_decide_unavailable": CELLS_UNAVAILABLE}),
             }
         ents, groups, families = await asyncio.gather(
             k.entitlements.list(), k.entitlement_groups.list(), k.license_families.list()
@@ -891,22 +919,41 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
                 # Kaiten's refusal is the backstop, and the one answer no race can outdate: reading the
                 # marks first would cost every publish a call and still need it. Once refused, the
                 # notes say why each open cell is open.
-                undecided = e.entitlement_slugs
-                why = {
-                    n.entitlement_slug: n
-                    for n in await entitlement_notes(lslug, ai_enabled=ai_enabled)
-                    if n.entitlement_slug in undecided
-                }
+                # The stricter projection shows only the cells it can tell are not AI credit pools;
+                # Kaiten's detail names every one, so it is left out when any is hidden.
+                definitions = await cell_definitions(ai_enabled=ai_enabled)
+                undecided = [
+                    s
+                    for s in e.entitlement_slugs
+                    if definitions is not None
+                    and ai_policy.visible(None, enabled=ai_enabled, definition=definitions.get(s))
+                ]
+                hidden = len(undecided) != len(e.entitlement_slugs)
+                why = (
+                    {}
+                    if definitions is None
+                    else {
+                        n.entitlement_slug: n
+                        for n in await entitlement_notes(
+                            lslug, ai_enabled=ai_enabled, definitions=definitions
+                        )
+                        if n.entitlement_slug in undecided
+                    }
+                )
+                marked = ", ".join(undecided) if undecided else "an entitlement"
+                if hidden and undecided:
+                    marked += ", and entitlements this deployment does not show,"
                 return shapes.report(
                     "rejected",
                     "license",
                     shapes.license_(cur, plan),
-                    reason=f"{e.code}: {e.detail}",
+                    reason=e.code if hidden else f"{e.code}: {e.detail}",
                     to_decide=undecided,
                     entitlement_notes=[note_row(n) for n in why.values()] or None,
+                    to_decide_unavailable=CELLS_UNAVAILABLE if definitions is None else None,
                     notes=[
                         "Nothing was published: the License matrix marks "
-                        f"{', '.join(undecided) or 'an entitlement'} 'to decide' on this draft "
+                        f"{marked} 'to decide' on this draft "
                         "(entitlement_notes says why, where someone wrote it). For each, either grant it with "
                         f"kaiten_save_license(license='{lslug}', grants={{...}}), which clears its mark, or, if "
                         "the version should not grant it, have the mark lifted in the console's License "

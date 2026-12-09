@@ -32,16 +32,18 @@ tool is added: the server still has 46, 20 of them reads.
   `to_decide` the entitlements still to decide, and `notes=true` adds each version's `entitlement_notes`
   (`entitlement`, `note`, `to_decide`, `by`, `at`). Neither key appears when there is nothing, and a Kaiten
   older than 26.12.0 reads as before. Notes and marks are written in the console only; no tool writes them.
+  Where AI credit entitlements are hidden, their cells are left out too, which takes reading the catalogue:
+  a token that cannot gets the plan without the cells, and `to_decide_unavailable` says why.
 - `kaiten_delete(kind="entitlement_resource", instance=..., entitlement=..., slug=<resource key>)` forgets
   one resource's counter, after a preview of its counter and of how many resources the instance counts. It
-  answers `unchanged` when the key held no counter.
+  answers `unchanged` when the key most likely held no counter: it read 0 and the count did not move.
 
 ### Changed
 
 - `kaiten_set_license_state(action="publish")` answers `rejected`, with the entitlements under `to_decide`,
   their notes under `entitlement_notes`, and what to do, when the console's License matrix still marks an
   entitlement "to decide" on the draft. Kaiten's refusal stays the check: the tool does not read the marks
-  before publishing.
+  before publishing. Where AI credit entitlements are hidden, the answer names none of theirs.
 - `kaiten_save_license` refuses to grant a combined entitlement before writing anything, and
   `kaiten_report_usage` refuses to report on one; `kaiten_get_usage_reports` names the sources to read
   instead of a combined entitlement's history.

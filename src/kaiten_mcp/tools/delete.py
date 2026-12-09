@@ -178,13 +178,20 @@ async def _delete_resource(
         )
     await k.instances.delete_entitlement_resource(inst.slug, eslug, rkey)
     after = await _resource_count(inst.slug, eslug)
-    if count is not None and after is not None and after == count:
+    # Kaiten answers a deletion the same whether or not the key held a counter. A counter read
+    # above zero held one. At zero, the key may hold none, and the count of resources is the
+    # only sign of it: a report on the instance between the two reads can move that count, so
+    # an unmoved count is not proof, and the answer says so.
+    if not counter and count is not None and after is not None and after == count:
         return shapes.report(
             "unchanged",
             "entitlement_resource",
             target,
+            resources_counted=after,
             notes=[
-                f"{rkey!r} held no counter for {eslug} on {inst.slug}: there was nothing to forget"
+                f"{rkey!r} most likely held no counter for {eslug} on {inst.slug}: it read 0 and the "
+                "number of resources counted did not move. Kaiten answers a deletion the same either way, "
+                "and deleting again is safe."
             ],
         )
     return shapes.report(
