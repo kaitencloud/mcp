@@ -38,12 +38,14 @@ dev = [
 ]
 
 # TEMPORARY, until kaitencloud 1.4.0 is on PyPI: resolve the SDK from the commit that
-# will become that release, so that the lock file, the checks and the tests run against
-# it. The requirement above stays the real one. Remove this table and run
-# `uv lock --upgrade-package kaitencloud` once 1.4.0 is published; do not release with it.
+# will become that release, so that the lock file, the checks, the tests and the image
+# build run against it. It is fetched as a source archive and not through git, because
+# the image's builder stage has no git. The requirement above stays the real one. Remove
+# this table and run `uv lock --upgrade-package kaitencloud` once 1.4.0 is published; do
+# not release with it.
 [tool.uv]
 override-dependencies = [
-    "kaitencloud @ git+https://github.com/kaitencloud/sdk-python@5ebfc63ccb4759406952eb54513afcf654582233",
+    "kaitencloud @ https://github.com/kaitencloud/sdk-python/archive/5ebfc63ccb4759406952eb54513afcf654582233.tar.gz",
 ]
 
 [build-system]
