@@ -8,7 +8,7 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [{ name = "kaitencloud", url = "https://github.com/kaitencloud/sdk-python/archive/5ebfc63ccb4759406952eb54513afcf654582233.tar.gz" }]
+overrides = [{ name = "kaitencloud", url = "https://github.com/kaitencloud/sdk-python/archive/6505c6a972af72bb6bd891a97a5835396ea517eb.tar.gz" }]
 
 [[package]]
 name = "aiofile"
@@ -693,13 +693,13 @@ wheels = [
 [[package]]
 name = "kaitencloud"
 version = "1.3.0"
-source = { url = "https://github.com/kaitencloud/sdk-python/archive/5ebfc63ccb4759406952eb54513afcf654582233.tar.gz" }
+source = { url = "https://github.com/kaitencloud/sdk-python/archive/6505c6a972af72bb6bd891a97a5835396ea517eb.tar.gz" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
     { name = "typing-extensions" },
 ]
-sdist = { hash = "sha256:bf5cdcd11a2dfb00336eca6dbe69af5bddac0a2981eb46a2d0fe888df81776ac" }
+sdist = { hash = "sha256:7f3edd0d029a9d335d262013ebce654d476b8bc39e2bd7482bcc854ca1a938cc" }
 
 [package.metadata]
 requires-dist = [

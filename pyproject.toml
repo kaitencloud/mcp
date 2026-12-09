@@ -45,7 +45,7 @@ dev = [
 # not release with it.
 [tool.uv]
 override-dependencies = [
-    "kaitencloud @ https://github.com/kaitencloud/sdk-python/archive/5ebfc63ccb4759406952eb54513afcf654582233.tar.gz",
+    "kaitencloud @ https://github.com/kaitencloud/sdk-python/archive/6505c6a972af72bb6bd891a97a5835396ea517eb.tar.gz",
 ]
 
 [build-system]
