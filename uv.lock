@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -711,7 +711,7 @@ dependencies = [
     { name = "fastmcp" },
     { name = "httpx" },
     { name = "kaitencloud" },
-    { name = "pyjwt" },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "uvicorn" },
 ]
 
@@ -729,7 +729,7 @@ requires-dist = [
     { name = "fastmcp", specifier = ">=4.1.0,<5" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "kaitencloud", specifier = ">=1.4.0" },
-    { name = "pyjwt", specifier = ">=2.15.0" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.0" },
     { name = "uvicorn", specifier = ">=0.32.0" },
 ]
 

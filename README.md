@@ -301,6 +301,8 @@ It is disabled by default and does not configure routing. If you expose it, pres
 `/mcp` path and the caller's `Authorization` header, configure TLS and limits separately,
 and keep `/health` private.
 
+For a Clerk OAuth pilot, the image also ships a separate `kaiten-mcp-gateway` entry point. It serves discovery, validates the MCP access JWT and exchanges it with Clerk for a distinct API JWT, then proxies to the existing hosted worker. The worker's tools, RBAC and Streamable HTTP lifecycle are unchanged. See [gateway configuration](docs/clerk-oauth-gateway.md).
+
 HTTP API calls require the caller's own nonempty `Authorization: Bearer ksh_...` header. Missing,
 empty or malformed credentials fail before any API call; `KAITEN_API_TOKEN` is never an HTTP fallback,
 even on a single-user server. Existing headerless HTTP clients must start sending a token or use stdio.
