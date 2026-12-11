@@ -22,11 +22,11 @@ manifests | jq -e 'length == 0' >/dev/null
 printf 'Disabled renders no resources\n'
 
 manifests "${worker[@]}" | jq -e --arg host "$host" --arg digest "$digest" '
-  (map(.kind) | sort) == ["Deployment", "Service"] and
-  all(.[]; .metadata.namespace == "pilot" and .metadata.name == "mcp-pilot") and
   (.[] | select(.kind == "Deployment")) as $deployment |
   (.[] | select(.kind == "Service")) as $service |
   $deployment.spec.template.metadata.labels as $pods |
+  (map(.kind) | sort) == ["Deployment", "Service"] and
+  all(.[]; .metadata.namespace == "pilot" and .metadata.name == "mcp-pilot") and
   ($pods["app.kubernetes.io/name"] == "kaiten-mcp-hosted") and
   ($pods | to_entries | any(.key == "app.kubernetes.io/name" and .value == "kaiten-mcp") | not) and
   $service.spec.selector == $pods and $deployment.spec.selector.matchLabels == $pods and
@@ -37,7 +37,7 @@ manifests "${worker[@]}" | jq -e --arg host "$host" --arg digest "$digest" '
     } and
     (.containers | length == 1) and (.containers[0] |
       .image == ("ghcr.io/kaitencloud/kaiten-mcp@" + $digest) and
-      .args == ["http", "--hosted", "--read-only"] and (has("envFrom") | not) and
+      .args == ["http", "--hosted"] and (has("envFrom") | not) and
       (.env | map({key: .name, value: .value}) | from_entries) == {
         KAITEN_API_BASE_URL: ("https://" + $host + "/api"), KAITEN_MCP_ENABLE_AI: "false",
         MCP_ALLOWED_HOSTS: $host, MCP_ALLOWED_ORIGINS: ("https://" + $host)
@@ -50,6 +50,11 @@ manifests "${worker[@]}" | jq -e --arg host "$host" --arg digest "$digest" '
     )
   )' >/dev/null
 printf 'Enabled renders only Deployment and ClusterIP Service\n'
+
+manifests "${worker[@]}" --set readOnly=true | jq -e '
+  (.[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].args) ==
+    ["http", "--hosted", "--read-only"]' >/dev/null
+printf 'readOnly starts the worker with --read-only\n'
 
 reject() {
   local expected=$1 output
@@ -70,5 +75,6 @@ reject hostname --set enabled=true --set-string "imageDigest=$digest"
 for bad_host in 'https://pilot.example.test/api' '*.example.test' 'pilot.example.test:443' 'pilot.example.test.'; do
   reject hostname "${worker[@]}" --set-string "hostname=$bad_host"
 done
+reject readOnly "${worker[@]}" --set-string readOnly=yes
 reject apiToken "${worker[@]}" --set-string apiToken=not-supported
 printf 'Invalid values rejected\n'

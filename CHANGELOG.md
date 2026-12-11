@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The Helm chart no longer forces read-only mode.** The hosted worker it renders offers every tool, reads
+  and writes, as the server does when you run it yourself: what a caller may change is its token's or its
+  role's to say, and Kaiten checks it on every call. A new value, `readOnly`, starts the worker with
+  `--read-only` again; it is `false` by default, so an installation that upgrades the chart and wants to
+  keep a worker that only reads sets `readOnly: true`. The chart goes from 0.1.0 to 0.2.0. The server itself
+  is unchanged, and the AI credit tools stay off in the chart.
+
 ## [0.6.0] - 2026-12-09
 
 Entitlements that count per resource, combined entitlements, and the License matrix's notes. Their

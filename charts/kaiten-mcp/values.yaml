@@ -4,6 +4,12 @@ enabled: false
 # Approved hosted-capable digest for ghcr.io/kaitencloud/kaiten-mcp.
 imageDigest: ""
 
+# Register the read tools only, whatever a caller may do. By default the worker
+# offers every tool, as the server does when you run it yourself: what a caller
+# may read or change is its token's or its role's to say, and Kaiten checks it
+# on every call.
+readOnly: false
+
 # Installation's canonical DNS hostname. The chart derives the HTTPS /api URL,
 # exact Host and Origin allowlists, and probe Host from it.
 hostname: ""

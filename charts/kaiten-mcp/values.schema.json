@@ -5,7 +5,8 @@
   "required": [
     "enabled",
     "imageDigest",
-    "hostname"
+    "hostname",
+    "readOnly"
   ],
   "properties": {
     "enabled": {
@@ -16,6 +17,9 @@
     },
     "hostname": {
       "type": "string"
+    },
+    "readOnly": {
+      "type": "boolean"
     }
   },
   "allOf": [

@@ -2,7 +2,7 @@ apiVersion: v2
 name: kaiten-mcp
 description: Opt-in hosted Kaiten MCP worker for a single installation
 type: application
-version: 0.1.0
+version: 0.2.0
 home: https://kaiten.sh
 sources:
   - https://github.com/kaitencloud/mcp

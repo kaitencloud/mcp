@@ -4,9 +4,16 @@ This is a standalone worker chart, not a dependency or add-on of the Kaiten Core
 
 | Value | Default | Meaning |
 | --- | --- | --- |
-| `enabled` | `false` | Render the hosted, read-only worker with AI off and a ClusterIP Service. |
+| `enabled` | `false` | Render the hosted worker with AI off and a ClusterIP Service. |
 | `imageDigest` | empty | Operator-approved `sha256:…` for `ghcr.io/kaitencloud/kaiten-mcp`. Verify that the image supports `http --hosted`; Helm does not inspect the image. |
 | `hostname` | empty | Installation's canonical DNS name, with no scheme, port, path, wildcard, or additional hosts. Drives `https://<hostname>/api`, the exact Host/Origin allowlist and probe Host. |
+| `readOnly` | `false` | `true` starts the worker with `--read-only`: it registers the read tools alone, whatever a caller may do. |
+
+## What a caller may do
+
+The worker holds no credential. Each request brings its own bearer, the worker asks the installation who the caller is before it answers anything, and it forwards the bearer untouched: Kaiten checks the caller's scopes or role on every call. By default the worker offers every tool, reads and writes, as the server does when you run it yourself, so a caller whose token or role allows a change can make it. Set `readOnly: true` for a worker that must not offer a write tool to anyone.
+
+Before chart 0.2.0 the worker always ran read-only. An installation that upgrades and wants to keep that sets `readOnly: true`.
 
 ## Example: render before adoption
 
