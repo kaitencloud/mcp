@@ -29,7 +29,12 @@ spec:
       containers:
         - name: mcp
           image: {{ printf "ghcr.io/kaitencloud/kaiten-mcp@%s" .Values.imageDigest | quote }}
-          args: ["http", "--hosted", "--read-only"]
+          args:
+            - http
+            - --hosted
+            {{- if .Values.readOnly }}
+            - --read-only
+            {{- end }}
           ports:
             - name: http
               containerPort: 8000
