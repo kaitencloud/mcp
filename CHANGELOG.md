@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+The Helm chart's hosted worker offers the write tools. The server itself is unchanged: it still has 46
+tools, 20 of them reads, and works with the same Kaiten releases as 0.6.0.
+
 ### Changed
 
 - **The Helm chart no longer forces read-only mode.** The hosted worker it renders offers every tool, reads
@@ -221,7 +226,8 @@ of the Kaiten API into a tool of its own, which was never released.
 - The package on PyPI, [`kaitencloud-mcp`](https://pypi.org/project/kaitencloud-mcp/), and the image
   `ghcr.io/kaitencloud/kaiten-mcp`.
 
-[Unreleased]: https://github.com/kaitencloud/mcp/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/kaitencloud/mcp/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.7.0
 [0.6.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.6.0
 [0.5.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.5.0
 [0.4.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.4.0
