@@ -78,7 +78,8 @@ Accepted contributions are contributed under Apache-2.0.
 
 Releases are made by maintainers. A merge to `main` publishes the container image
 `ghcr.io/kaitencloud/kaiten-mcp:main`. To release a version, set `version` in
-`pyproject.toml`, merge it, and push the tag:
+`pyproject.toml`, and the same version twice in `server.json` (the server's and its package's), merge it,
+and push the tag:
 
 ```bash
 git tag v0.3.0
@@ -88,6 +89,11 @@ git push origin v0.3.0
 CI then publishes the image as `:0.3.0` and `:0.3`, and the Python package to PyPI as
 [`kaitencloud-mcp`](https://pypi.org/project/kaitencloud-mcp/). The `publish` job refuses a
 tag that does not match `pyproject.toml`'s version.
+
+Once PyPI has the version, the `registry` job publishes `server.json` to the official
+[MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.kaitencloud/kaiten`. It signs in with
+GitHub's OIDC token, so no secret is stored; the registry checks the `mcp-name` line in the README, which is
+the package's description on PyPI.
 
 PyPI publishing uses trusted publishing, so no token is stored: the project's publisher on
 PyPI must name this repository, the `CI` workflow (`ci.yml`) and the `pypi` environment.

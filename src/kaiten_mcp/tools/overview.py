@@ -55,13 +55,13 @@ def _label(kind: str, item: Any) -> str | None:
 
 
 def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Organization overview", annotations=READ)
     async def kaiten_overview(
         attention_within_days: Annotated[
             int, Field(ge=0, le=365, description="Flag licenses ending within this many days")
         ] = 30,
     ) -> dict:
-        """Start here. A snapshot of the organization: how many customers, instances, plans, entitlements, flags,
+        """A snapshot of the organization: how many customers, instances, plans, entitlements, flags,
         zones and releases it has; each plan's current version; what each zone runs; and the instances that need
         attention (unhealthy, license ending or ended, archived license, a limit in warning or overage)."""
         k = sdk.kaiten()
@@ -121,7 +121,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             ],
         }
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Search the organization", annotations=READ)
     async def kaiten_search(
         query: Annotated[
             str,

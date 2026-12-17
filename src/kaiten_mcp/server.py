@@ -11,6 +11,7 @@ from typing import Literal
 
 import httpx
 from fastmcp import FastMCP
+from mcp.types import Icon
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -80,15 +81,25 @@ kaiten_list_ai_inferences(unpriced=true) finds the usage no rule priced.
 """
 
 
+ICONS = [
+    Icon(src="https://kaiten.sh/icon-512.png", mimeType="image/png", sizes=["512x512"]),
+    Icon(src="https://kaiten.sh/icon.svg", mimeType="image/svg+xml", sizes=["any"]),
+]
+
+
 def build(
     *,
     transport: Literal["http", "stdio"] = "http",
     writes: bool | None = None,
     ai_enabled: bool | None = None,
     hide_ai_entitlements: bool = False,
+    hosted: bool = False,
     _gateway: httpx.AsyncClient | None = None,
 ) -> FastMCP:
-    """Build with caller credentials by default; only explicit stdio uses the env token."""
+    """Build with caller credentials by default; only explicit stdio uses the env token.
+
+    hosted builds the server Kaiten runs for its users, which handles no secret (see register_all).
+    """
     enabled = (settings.enable_ai if ai_enabled is None else ai_enabled) is True
     mcp = FastMCP(
         "Kaiten",
@@ -98,6 +109,7 @@ def build(
         + (AI_INSTRUCTIONS if enabled else ""),
         version=VERSION,
         website_url="https://kaiten.sh",
+        icons=ICONS,
     )
     base_url = settings.api_base_url
     sdk_client = hosted_client(base_url, _gateway) if _gateway is not None else None
@@ -106,6 +118,7 @@ def build(
         writes=not settings.read_only if writes is None else writes,
         ai_enabled=enabled,
         hide_ai_entitlements=hide_ai_entitlements,
+        hosted=hosted,
     )
 
     @mcp.custom_route("/health", methods=["GET"], include_in_schema=False)
@@ -169,7 +182,7 @@ def hosted_http_app(*, writes: bool | None = None) -> HostedAuthorization:
             "Hosted HTTP requires explicit MCP_ALLOWED_HOSTS and no wildcard hosts or origins."
         )
     gateway = gateway_client()
-    mcp = build(transport="http", writes=writes, _gateway=gateway)
+    mcp = build(transport="http", writes=writes, hosted=True, _gateway=gateway)
     return HostedAuthorization(
         _http_app(mcp, hosts, origins),
         gateway,

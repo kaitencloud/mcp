@@ -50,8 +50,8 @@ async def _place(field: Any, position: int) -> tuple[Any, dict[str, dict[str, in
     return field.model_copy(update={"display_order": at}), moved
 
 
-def register(mcp: FastMCP, *, writes: bool) -> None:
-    @mcp.tool(annotations=READ)
+def register(mcp: FastMCP, *, writes: bool, hosted: bool = False) -> None:
+    @mcp.tool(title="Get metadata fields", annotations=READ)
     async def kaiten_get_metadata_fields(
         resource_type: Annotated[
             MetadataResourceType, Field(description="Which resource's metadata")
@@ -62,7 +62,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
         fields = await sdk.kaiten().metadata_fields.list(resource_type)
         return {"resource_type": resource_type, "fields": [_field(f) for f in fields]}
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get connectors", annotations=READ)
     async def kaiten_get_connectors() -> dict:
         """Connectors to outside systems (e.g. a CRM): for each one, whether this deployment has it, whether the
         organization's license allows it, and whether it is activated."""
@@ -85,7 +85,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
     if not writes:
         return
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save a metadata field", annotations=WRITE)
     async def kaiten_save_metadata_field(
         key: Annotated[
             str, Field(description="Metadata key, as it appears in the resource's metadata")
@@ -189,7 +189,11 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             "updated" if diff else "unchanged", "metadata_field", _field(after), changes=diff
         )
 
-    @mcp.tool(annotations=WRITE)
+    # Its settings carry the connector's credentials: a hosted server handles no secret.
+    if hosted:
+        return
+
+    @mcp.tool(title="Configure a connector", annotations={**WRITE, "openWorldHint": True})
     async def kaiten_configure_connector(
         connector: Annotated[str, Field(description="Connector name, from kaiten_get_connectors")],
         activated: Annotated[
@@ -202,8 +206,9 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             ),
         ] = None,
     ) -> dict:
-        """Activate or deactivate a connector for the organization, and set its settings (credentials included, stored
-        in Vault). Activation is refused when the organization's license does not include the connector."""
+        """Activate or deactivate a connector for the organization, and set its settings, credentials included: the
+        answer names the keys that changed, never their values. Activation is refused when the organization's
+        license does not include the connector."""
         k = sdk.kaiten()
         state = await sdk.require(k.connectors.get_state(connector), f"connector {connector!r}")
         diff: dict[str, Any] = {}

@@ -60,7 +60,7 @@ from kaitencloud.types import (
 from pydantic import BaseModel, Field
 
 from .. import sdk, shapes, views
-from . import DESTRUCTIVE, READ, WRITE
+from . import ADD, READ, WRITE
 
 LIVE = ("TRIAL", "ACTIVE", "PAST_DUE")  # a subscription that bills
 MINOR_UNITS = "in the currency's minor units: 4900 EUR is 49.00 EUR"
@@ -436,7 +436,7 @@ async def _base_price(license_slug: str, period: str | None, price: str | None) 
 
 
 def register(mcp: FastMCP, *, writes: bool) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get billing", annotations=READ)
     @_explained
     async def kaiten_get_billing(
         instance: Annotated[
@@ -447,7 +447,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             ),
         ] = None,
     ) -> dict:
-        """Start here for billing. Without an instance: whether billing is on for the organization, and why not;
+        """Billing. Without an instance: whether billing is on for the organization, and why not;
         who can collect its invoices (no provider, Stripe); its default payment terms; the add-ons it sells, by
         family, with each one's current version; and its vouchers, each shown by the last four characters of its
         code, which is a secret. With an instance: its subscription (status, base price, period and next boundary,
@@ -511,7 +511,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             }
         )
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get prices", annotations=READ)
     @_explained
     async def kaiten_get_prices(
         plan: Annotated[
@@ -585,7 +585,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             )
         return out
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get invoices", annotations=READ)
     @_explained
     async def kaiten_get_invoices(
         invoice: Annotated[
@@ -633,7 +633,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
     if not writes:
         return
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save prices", annotations=WRITE)
     @_explained
     async def kaiten_save_prices(
         license: Annotated[str, Field(description="License version slug")],
@@ -718,7 +718,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             ),
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save plan settings", annotations=WRITE)
     @_explained
     async def kaiten_save_plan_settings(
         plan: Annotated[str, Field(description="A plan (license family slug)")],
@@ -815,7 +815,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             notes=notes,
         )
 
-    @mcp.tool(annotations={**WRITE, "idempotentHint": False})
+    @mcp.tool(title="Subscribe an instance", annotations={**WRITE, "idempotentHint": False})
     @_explained
     async def kaiten_subscribe_instance(
         instance: Annotated[
@@ -914,7 +914,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             else None,
         )
 
-    @mcp.tool(annotations=DESTRUCTIVE)
+    @mcp.tool(title="Cancel a subscription", annotations=WRITE)
     @_explained
     async def kaiten_cancel_subscription(
         instance: Annotated[str, Field(description="Instance slug")],
@@ -966,7 +966,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             notes=notes,
         )
 
-    @mcp.tool(annotations=DESTRUCTIVE)
+    @mcp.tool(title="Set an instance's add-on", annotations=WRITE)
     @_explained
     async def kaiten_set_instance_addon(
         instance: Annotated[str, Field(description="Instance slug")],
@@ -1015,7 +1015,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             ),
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save a voucher", annotations=ADD)
     @_explained
     async def kaiten_save_voucher(
         code: Annotated[
@@ -1142,7 +1142,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             created = await k.billing.vouchers.publish(created.id)
         return shapes.report("created", "voucher", {"code": code, **_voucher(created)})
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Redeem a voucher", annotations=WRITE)
     @_explained
     async def kaiten_redeem_voucher(
         instance: Annotated[str, Field(description="Instance slug")],
@@ -1164,7 +1164,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             )
         return shapes.report("created", "redemption", {"instance": islug, **_redemption(r)})
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Mark an invoice paid", annotations=WRITE)
     @_explained
     async def kaiten_mark_invoice_paid(
         invoice: Annotated[str, Field(description="Invoice id, from kaiten_get_invoices")],

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.kaitencloud/kaiten",
+  "title": "Kaiten",
+  "description": "Open-source B2B SaaS control plane: customers, licenses, entitlements, usage, feature flags, billing",
+  "version": "0.7.0",
+  "websiteUrl": "https://docs.kaiten.sh/docs/mcp-server",
+  "repository": {
+    "url": "https://github.com/kaitencloud/mcp",
+    "source": "github",
+    "id": "1389803858"
+  },
+  "icons": [
+    {
+      "src": "https://kaiten.sh/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    },
+    {
+      "src": "https://kaiten.sh/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://app.kaiten.sh/mcp"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "kaitencloud-mcp",
+      "version": "0.7.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "stdio"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "KAITEN_API_TOKEN",
+          "description": "A service account token (ksh_...), from the Kaiten console under Integrations, Service Accounts",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "KAITEN_API_BASE_URL",
+          "description": "Kaiten's API gateway: https://app.kaiten.sh/api for Kaiten Cloud, or your own Kaiten's",
+          "default": "https://app.kaiten.sh/api",
+          "isRequired": true
+        },
+        {
+          "name": "KAITEN_MCP_READ_ONLY",
+          "description": "true registers the read tools only",
+          "format": "boolean",
+          "default": "false"
+        }
+      ]
+    }
+  ]
+}

@@ -268,13 +268,89 @@ async def test_read_only_mode_registers_no_write_tool():
     assert all(t.annotations.read_only_hint for t in tools)
 
 
+# Every tool's hints, as (readOnly, destructive, idempotent, openWorld): a change here is a decision.
+R, W = True, False
+HINTS = {
+    "kaiten_overview": (R, False, True, False),
+    "kaiten_search": (R, False, True, False),
+    "kaiten_get_customer": (R, False, True, False),
+    "kaiten_get_instance": (R, False, True, False),
+    "kaiten_list_instances": (R, False, True, False),
+    "kaiten_get_usage": (R, False, True, False),
+    "kaiten_get_usage_reports": (R, False, True, False),
+    "kaiten_get_catalog": (R, False, True, False),
+    "kaiten_get_billing": (R, False, True, False),
+    "kaiten_get_prices": (R, False, True, False),
+    "kaiten_get_invoices": (R, False, True, False),
+    "kaiten_get_flags": (R, False, True, False),
+    "kaiten_evaluate_flags": (R, False, True, False),
+    "kaiten_test_rule": (R, False, True, False),
+    "kaiten_get_deployments": (R, False, True, False),
+    "kaiten_get_access": (R, False, True, False),
+    "kaiten_get_audit_trail": (R, False, True, False),
+    "kaiten_get_metadata_fields": (R, False, True, False),
+    "kaiten_get_connectors": (R, False, True, False),
+    "kaiten_get_webhooks": (R, False, True, False),
+    "kaiten_get_ai_models": (R, False, True, False),
+    "kaiten_get_ai_rules": (R, False, True, False),
+    "kaiten_get_ai_history": (R, False, True, False),
+    "kaiten_list_ai_inferences": (R, False, True, False),
+    "kaiten_explain_ai_charge": (R, False, True, False),
+    "kaiten_get_ai_rate_card": (R, False, True, False),
+    # Writes that only add.
+    "kaiten_provision_instance": (W, False, False, False),
+    "kaiten_save_voucher": (W, False, True, False),
+    "kaiten_create_release": (W, False, True, False),
+    "kaiten_issue_token": (W, False, False, False),
+    # Writes that can overwrite, retire, cancel, revoke, delete, replace what runs or bill.
+    "kaiten_save_customer": (W, True, True, False),
+    "kaiten_update_instance": (W, True, True, False),
+    "kaiten_report_usage": (W, True, False, False),
+    "kaiten_save_entitlement": (W, True, True, False),
+    "kaiten_save_license": (W, True, False, False),
+    "kaiten_set_license_state": (W, True, True, False),
+    "kaiten_save_prices": (W, True, True, False),
+    "kaiten_save_plan_settings": (W, True, True, False),
+    "kaiten_subscribe_instance": (W, True, False, False),
+    "kaiten_cancel_subscription": (W, True, True, False),
+    "kaiten_set_instance_addon": (W, True, True, False),
+    "kaiten_redeem_voucher": (W, True, True, False),
+    "kaiten_mark_invoice_paid": (W, True, True, False),
+    "kaiten_save_flag": (W, True, True, False),
+    "kaiten_deploy_release": (W, True, True, False),
+    "kaiten_save_deployment_zone": (W, True, True, False),
+    "kaiten_revoke_token": (W, True, True, False),
+    "kaiten_save_metadata_field": (W, True, True, False),
+    "kaiten_configure_connector": (W, True, True, True),
+    "kaiten_save_webhook": (W, True, True, True),
+    "kaiten_delete_webhook": (W, True, True, False),
+    "kaiten_delete": (W, True, True, False),
+    "kaiten_save_ai_model": (W, True, True, False),
+    "kaiten_save_ai_rule": (W, True, False, False),
+    "kaiten_report_ai_usage": (W, True, True, False),
+    "kaiten_refund_ai_inference": (W, True, False, False),
+    "kaiten_archive_ai_rule": (W, True, True, False),
+}
+
+
 async def test_every_tool_declares_its_effect():
-    async with Client(build(writes=True)) as c:
+    async with Client(build(writes=True, ai_enabled=True)) as c:
         tools = await c.list_tools()
-    assert len(tools) == 46
+    hints = {
+        t.name: (
+            t.annotations.read_only_hint,
+            t.annotations.destructive_hint,
+            t.annotations.idempotent_hint,
+            t.annotations.open_world_hint,
+        )
+        for t in tools
+    }
+    assert hints == HINTS
     for t in tools:
-        assert t.annotations.read_only_hint is not None, t.name
+        assert t.title and t.annotations.title == t.title, t.name
         assert t.description, t.name
+    async with Client(build(writes=True)) as c:
+        assert len(await c.list_tools()) == 46
 
 
 async def test_a_lifecycle_stage_is_found_whatever_its_case():

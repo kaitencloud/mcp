@@ -5,9 +5,9 @@ enabled: false
 imageDigest: ""
 
 # Register the read tools only, whatever a caller may do. By default the worker
-# offers every tool, as the server does when you run it yourself: what a caller
-# may read or change is its token's or its role's to say, and Kaiten checks it
-# on every call.
+# offers every tool but the two that handle a secret (see the server's README):
+# what a caller may read or change is its token's or its role's to say, and
+# Kaiten checks it on every call.
 readOnly: false
 
 # Installation's canonical DNS hostname. The chart derives the HTTPS /api URL,

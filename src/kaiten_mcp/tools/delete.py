@@ -19,7 +19,7 @@ from kaitencloud import ConflictError, NotFoundError, UnprocessableEntityError
 from pydantic import Field
 
 from .. import ai_policy, sdk, shapes, views
-from . import DESTRUCTIVE
+from . import WRITE
 
 Kind = Literal[
     "customer",
@@ -203,7 +203,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
     if not writes:
         return
 
-    @mcp.tool(annotations=DESTRUCTIVE)
+    @mcp.tool(title="Delete a resource", annotations=WRITE)
     async def kaiten_delete(
         kind: Annotated[Kind, Field(description="What to delete")],
         slug: Annotated[

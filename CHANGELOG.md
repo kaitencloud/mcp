@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The hosted server keeps credentials out of the conversation.** Started with `http --hosted`, the server
+  leaves out `kaiten_issue_token`, whose answer holds a new token, and `kaiten_configure_connector`, whose
+  settings carry a connector's credentials; `kaiten_save_webhook` creates an endpoint without returning its
+  signing secret, which is read in the Kaiten console, under Integrations, Webhooks. It offers 44 tools. A
+  server run over stdio, or `http` without `--hosted`, is unchanged.
+- **Every tool states its four hints and a title.** `readOnlyHint`, `destructiveHint`, `idempotentHint` and
+  `openWorldHint` are set on every tool, reads included. `destructiveHint` is now true for every write that
+  can overwrite, retire, cancel, revoke, delete, replace what a zone runs, mark an invoice paid or start
+  billing, and false only for those that add (`kaiten_provision_instance`, `kaiten_create_release`,
+  `kaiten_save_voucher`, `kaiten_issue_token`). `kaiten_save_webhook` and `kaiten_configure_connector` are
+  open-world. `kaiten_provision_instance`, `kaiten_save_license` and `kaiten_refund_ai_inference` are no longer
+  marked idempotent.
+- `kaiten_overview` and `kaiten_get_billing` no longer open with "Start here"; the server's instructions
+  still say which call comes first. `kaiten_configure_connector` no longer names where Kaiten stores
+  credentials.
+- The documentation link is now https://docs.kaiten.sh/docs/mcp-server.
+
+### Added
+
+- The server's identity carries Kaiten's icons.
+- `server.json`, the server's entry in the official MCP Registry, as `io.github.kaitencloud/kaiten`: the
+  hosted server and the `kaitencloud-mcp` package. A version tag publishes it once PyPI has the release.
+- The README gives example prompts, the privacy policy and where to get support.
+
 ## [0.7.0] - 2026-12-12
 
 The Helm chart's hosted worker offers the write tools. The server itself is unchanged: it still has 46
