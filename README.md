@@ -24,6 +24,20 @@ The [documentation](https://docs.kaiten.sh/docs/mcp-server) explains how to conn
 - "Add a version of the Starter plan with 25 menu items, without moving existing customers."
 - "What will Ninja Osaka's next invoice contain?"
 
+## Install as a plugin
+
+[`plugins/kaiten`](./plugins/kaiten) packages the hosted server with seven skills (reviewing the customers
+that need attention, changing a License, explaining feature access, reviewing billing, onboarding a
+customer, shipping a release, running a beta) for Claude, Codex and Antigravity. This repository is its marketplace:
+
+```bash
+claude plugin marketplace add kaitencloud/mcp && claude plugin install kaiten@kaiten   # Claude Code
+codex plugin marketplace add kaitencloud/mcp                                           # Codex, then /plugins
+gemini extensions install https://github.com/kaitencloud/mcp                           # Gemini CLI: the server only
+```
+
+Its [README](./plugins/kaiten/README.md) gives every client's steps, and says which sign-ins work today.
+
 ## What the hosted server leaves out
 
 A server started with `http --hosted`, as Kaiten Cloud runs it at `https://app.kaiten.sh/mcp`, keeps
@@ -240,7 +254,7 @@ credit caps, refunds and usage `units` use 12 digits and 6 places; a commit's `v
 
 ### Configure AI pricing
 
-This repository ships no skills or prompts, so the workflow lives here and in the tools' descriptions:
+No skill of the plugin covers AI pricing, so the workflow lives here and in the tools' descriptions:
 
 1. **Models.** `kaiten_save_ai_model` once per model your application calls, with the exact identifiers
    it sends as `model` in `external_ids`, and optionally USD vendor costs. A model the catalogue does not

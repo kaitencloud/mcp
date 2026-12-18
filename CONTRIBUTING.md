@@ -100,6 +100,15 @@ PyPI must name this repository, the `CI` workflow (`ci.yml`) and the `pypi` envi
 The image's package is created by the first publish and takes the repository's visibility,
 so the repository must be public before then.
 
+### The plugin's version
+
+The plugin in `plugins/kaiten` has a version of its own, apart from the server's: it started at 0.1.0,
+and is raised whenever anything in that folder, or `gemini-extension.json`, changes, since clients
+update an installed plugin only when its version changes. Set it in the four manifests that carry it
+(`plugins/kaiten/.claude-plugin/plugin.json`, `plugins/kaiten/plugin.json`,
+`plugins/kaiten/.antigravity-plugin/plugin.json` and `gemini-extension.json`); `tests/test_plugin.py`
+fails when they differ.
+
 ## Security
 
 Do not report unpatched vulnerabilities in public issues.

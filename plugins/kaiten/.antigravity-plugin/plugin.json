@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "kaiten",
+  "displayName": "Kaiten",
+  "version": "0.1.0",
+  "description": "Kaiten's hosted MCP server: read and change the customers, Licenses, entitlements, usage, feature flags and billing of your Kaiten organization.",
+  "logo": "assets/icon.png",
+  "suggestedPrompts": [
+    "Which customers need attention this month?",
+    "Why doesn't this customer get the analytics feature?",
+    "What will this customer's next invoice contain?"
+  ],
+  "author": {
+    "name": "Kaiten",
+    "url": "https://kaiten.sh"
+  },
+  "homepage": "https://docs.kaiten.sh/docs/mcp-server",
+  "repository": "https://github.com/kaitencloud/mcp",
+  "license": "Apache-2.0",
+  "keywords": ["kaiten", "licensing", "entitlements", "usage", "feature-flags", "billing", "b2b-saas"]
+}

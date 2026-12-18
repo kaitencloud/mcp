@@ -1,0 +1,15 @@
+{
+  "name": "kaiten",
+  "description": "Kaiten's plugin: its hosted MCP server and skills.",
+  "owner": {
+    "name": "Kaiten",
+    "url": "https://kaiten.sh"
+  },
+  "plugins": [
+    {
+      "name": "kaiten",
+      "source": "./plugins/kaiten",
+      "description": "Kaiten's hosted MCP server: read and change the customers, Licenses, entitlements, usage, feature flags and billing of your Kaiten organization."
+    }
+  ]
+}
