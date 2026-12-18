@@ -1,0 +1,37 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kaiten",
+  "version": "0.1.0",
+  "description": "Kaiten's hosted MCP server: read and change the customers, Licenses, entitlements, usage, feature flags and billing of your Kaiten organization.",
+  "author": {
+    "name": "Kaiten",
+    "url": "https://kaiten.sh"
+  },
+  "homepage": "https://docs.kaiten.sh/docs/mcp-server",
+  "repository": "https://github.com/kaitencloud/mcp",
+  "license": "Apache-2.0",
+  "keywords": ["kaiten", "licensing", "entitlements", "usage", "feature-flags", "billing", "b2b-saas"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Kaiten",
+        "shortDescription": "Customers, Licenses and usage",
+        "longDescription": "Kaiten is the open-source control plane for B2B SaaS: what each customer bought, what they may use, how much they used and where it runs. This plugin connects to your organization on Kaiten Cloud through Kaiten's hosted MCP server, and adds four skills: review the customers that need attention, change a License without surprising the customers on it, explain why a customer does or does not get a feature, and review billing. The agent reads and changes only what your Kaiten role allows; the skills change nothing unless you ask. It needs an organization on Kaiten Cloud.",
+        "developerName": "Kaiten",
+        "category": "Developer Tools",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://kaiten.sh",
+        "supportURL": "https://kaiten.sh/legal/support",
+        "privacyPolicyURL": "https://kaiten.sh/legal/privacy",
+        "termsOfServiceURL": "https://kaiten.sh/legal/terms",
+        "defaultPrompt": [
+          "Which customers need attention this month?",
+          "Why doesn't this customer get the analytics feature?",
+          "What will this customer's next invoice contain?"
+        ],
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      }
+    }
+  }
+}

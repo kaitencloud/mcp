@@ -24,6 +24,20 @@ The [documentation](https://docs.kaiten.sh/docs/mcp-server) explains how to conn
 - "Add a version of the Starter plan with 25 menu items, without moving existing customers."
 - "What will Ninja Osaka's next invoice contain?"
 
+## Install as a plugin
+
+[`plugins/kaiten`](./plugins/kaiten) packages the hosted server with four skills (reviewing the customers
+that need attention, changing a License, explaining feature access, reviewing billing) for Claude, Codex
+and Antigravity. This repository is its marketplace:
+
+```bash
+claude plugin marketplace add kaitencloud/mcp && claude plugin install kaiten@kaiten   # Claude Code
+codex plugin marketplace add kaitencloud/mcp                                           # Codex, then /plugins
+gemini extensions install https://github.com/kaitencloud/mcp                           # Gemini CLI: the server only
+```
+
+Its [README](./plugins/kaiten/README.md) gives every client's steps, and says which sign-ins work today.
+
 ## What the hosted server leaves out
 
 A server started with `http --hosted`, as Kaiten Cloud runs it at `https://app.kaiten.sh/mcp`, keeps

@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "kaiten": {
+      "serverUrl": "https://app.kaiten.sh/mcp",
+      "headers": {
+        "Authorization": "Bearer ${KAITEN_API_TOKEN}"
+      },
+      "variables": [
+        {
+          "name": "KAITEN_API_TOKEN",
+          "title": "Kaiten service account token",
+          "description": "A token (ksh_...) of a service account of your Kaiten organization: read:* to look, write:* to also change things.",
+          "link": "https://docs.kaiten.sh/docs/mcp-server/connect-on-kaiten-cloud#create-a-token-for-the-agent"
+        }
+      ]
+    }
+  }
+}

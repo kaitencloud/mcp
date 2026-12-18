@@ -1,0 +1,16 @@
+{
+  "name": "kaiten",
+  "version": "0.1.0",
+  "description": "Kaiten's hosted MCP server: read and change the customers, Licenses, entitlements, usage, feature flags and billing of your Kaiten organization.",
+  "mcpServers": {
+    "kaiten": {
+      "httpUrl": "https://app.kaiten.sh/mcp",
+      "oauth": {
+        "enabled": true,
+        "clientId": "HN4NSNdkLijZMG7O",
+        "redirectUri": "http://localhost:18862/oauth/callback",
+        "scopes": ["user:org:read"]
+      }
+    }
+  }
+}
