@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import httpx
 import pytest
+from fastmcp import Client
 from fastmcp.utilities.tests import ASGIServer, run_asgi_lifespan
 from test_credentials import save
 from test_tools import CUSTOMER
@@ -205,3 +206,27 @@ def test_hosted_startup_rejects_process_tokens_and_non_gateway_urls(monkeypatch,
         server.hosted_http_app()
     assert "private" not in str(error.value)
     assert "ksh_process" not in str(error.value)
+
+
+async def test_the_hosted_server_offers_every_tool_but_those_that_handle_a_secret(monkeypatch):
+    async def upstream(req):
+        assert req.url.path == "/api/authorization"
+        return httpx.Response(200, json=AUTHORIZATION)
+
+    app = hosted(monkeypatch, upstream)
+    async with run_asgi_lifespan(app):
+        mcp = ASGIServer(url=f"{INGRESS}/mcp", app=app, transport_type="http")
+        async with mcp.client(headers={"Authorization": PAT}) as client:
+            served = {t.name: t for t in await client.list_tools()}
+            instructions, info = client.instructions, client.server_info
+    async with Client(server.build(transport="stdio", writes=True)) as client:
+        local = {t.name: t for t in await client.list_tools()}
+
+    absent = {"kaiten_issue_token", "kaiten_configure_connector"}
+    assert set(served) == set(local) - absent and len(served) == 44
+    assert [n for n in served if served[n].description != local[n].description] == [
+        "kaiten_save_webhook"
+    ]
+    told = instructions + "".join(t.description + str(t.input_schema) for t in served.values())
+    assert not [name for name in absent if name in told]
+    assert info.name == "Kaiten" and info.icons

@@ -335,7 +335,7 @@ async def _version_view(
 
 
 def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get the catalog", annotations=READ)
     async def kaiten_get_catalog(
         plan: Annotated[
             str | None,
@@ -662,9 +662,11 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
         ]
         kaiten_save_entitlement.__annotations__ = projected
         kaiten_save_entitlement.__annotate__ = lambda _format: dict(projected)
-    mcp.tool(annotations=WRITE)(kaiten_save_entitlement)
+    mcp.tool(title="Save an entitlement", annotations=WRITE)(kaiten_save_entitlement)
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(
+        title="Save a plan or License version", annotations={**WRITE, "idempotentHint": False}
+    )
     async def kaiten_save_license(
         license: Annotated[
             str | None, Field(description="Edit this existing license version in place (its slug)")
@@ -878,7 +880,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             notes=_unpriced_note(terms),
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Set a License version's state", annotations=WRITE)
     async def kaiten_set_license_state(
         license: Annotated[str, Field(description="License version slug")],
         action: Annotated[

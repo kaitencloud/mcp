@@ -13,7 +13,7 @@ from kaitencloud.types import Scope
 from pydantic import Field
 
 from .. import sdk, shapes, views
-from . import DESTRUCTIVE, READ, WRITE
+from . import ADD, READ, WRITE
 
 # The scopes the API knows, as the SDK's contract lists them. The API also
 # accepts the read:* / write:* wildcards, which the contract does not enumerate.
@@ -38,8 +38,8 @@ def _token(t: Any) -> dict:
     )
 
 
-def register(mcp: FastMCP, *, writes: bool) -> None:
-    @mcp.tool(annotations=READ)
+def register(mcp: FastMCP, *, writes: bool, hosted: bool = False) -> None:
+    @mcp.tool(title="Get machine access", annotations=READ)
     async def kaiten_get_access(
         service_account: Annotated[
             str | None, Field(description="Only this service account")
@@ -67,7 +67,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             ],
         }
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get the audit trail", annotations=READ)
     async def kaiten_get_audit_trail(
         instance: Annotated[
             str | None,
@@ -118,7 +118,27 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
     if not writes:
         return
 
-    @mcp.tool(annotations={**WRITE, "idempotentHint": False})
+    @mcp.tool(title="Revoke an API token", annotations=WRITE)
+    async def kaiten_revoke_token(
+        service_account: Annotated[str, Field(description="Service account slug")],
+        token: Annotated[str, Field(description="Token slug, from kaiten_get_access")],
+    ) -> dict:
+        """Revoke a service account token. Every replica stops accepting it at once; whatever used it starts failing."""
+        k = sdk.kaiten()
+        sa = shapes.slug(service_account, "service_account")
+        match = next((t for t in await k.service_accounts.list_tokens(sa) if t.slug == token), None)
+        if match is None:
+            raise ToolError(f"Service account {sa} has no token {token!r}.")
+        if match.revoked_at:
+            return shapes.report("unchanged", "token", _token(match), notes=["already revoked"])
+        await k.service_accounts.delete_token(sa, token)
+        return shapes.report("deleted", "token", _token(match))
+
+    # Its answer holds the token's value: a hosted server handles no secret.
+    if hosted:
+        return
+
+    @mcp.tool(title="Issue an API token", annotations={**ADD, "idempotentHint": False})
     async def kaiten_issue_token(
         service_account: Annotated[
             str, Field(description="Service account slug; created when it does not exist yet")
@@ -157,19 +177,3 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
         return shapes.report(
             "created", "token", {**_token(t), "service_account": sa, "token": t.token}, notes=notes
         )
-
-    @mcp.tool(annotations=DESTRUCTIVE)
-    async def kaiten_revoke_token(
-        service_account: Annotated[str, Field(description="Service account slug")],
-        token: Annotated[str, Field(description="Token slug, from kaiten_get_access")],
-    ) -> dict:
-        """Revoke a service account token. Every replica stops accepting it at once; whatever used it starts failing."""
-        k = sdk.kaiten()
-        sa = shapes.slug(service_account, "service_account")
-        match = next((t for t in await k.service_accounts.list_tokens(sa) if t.slug == token), None)
-        if match is None:
-            raise ToolError(f"Service account {sa} has no token {token!r}.")
-        if match.revoked_at:
-            return shapes.report("unchanged", "token", _token(match), notes=["already revoked"])
-        await k.service_accounts.delete_token(sa, token)
-        return shapes.report("deleted", "token", _token(match))

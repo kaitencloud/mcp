@@ -1,5 +1,7 @@
 # Kaiten MCP Server
 
+<!-- mcp-name: io.github.kaitencloud/kaiten -->
+
 An [MCP](https://modelcontextprotocol.io) server that lets an AI agent (Claude, Cursor, Copilot, any MCP
 client) run Kaiten: onboard customers, provision instances, shape Licenses and entitlements, meter usage,
 target feature flags and ship releases — in Kaiten's own vocabulary, not in HTTP verbs.
@@ -12,6 +14,34 @@ target feature flags and ship releases — in Kaiten's own vocabulary, not in HT
  touching existing customers"                          grants={"menu-items": 25})
 "Why doesn't Sakura see the analytics dashboard?"  → kaiten_evaluate_flags(instance="sakura-tokyo-prod")
 ```
+
+The [documentation](https://docs.kaiten.sh/docs/mcp-server) explains how to connect a client.
+
+## Example prompts
+
+- "Which customers are within 20% of a limit, and on which entitlement?"
+- "Which licenses end in the next 30 days?"
+- "Add a version of the Starter plan with 25 menu items, without moving existing customers."
+- "What will Ninja Osaka's next invoice contain?"
+
+## What the hosted server leaves out
+
+A server started with `http --hosted`, as Kaiten Cloud runs it at `https://app.kaiten.sh/mcp`, keeps
+tokens, connector credentials and signing secrets out of the conversation. It offers every tool except
+`kaiten_issue_token`, whose answer holds a new token, and `kaiten_configure_connector`, whose settings
+carry a connector's credentials; `kaiten_save_webhook` creates an endpoint without returning its signing
+secret, which is read in the Kaiten console, under Integrations, Webhooks. A webhook's URL still passes
+through the conversation when an agent creates one, and some, such as Slack's, let whoever holds them post
+a message. A server you run yourself, over stdio or `http` without `--hosted`, keeps every tool.
+
+## Privacy and support
+
+The server has no storage of its own: every call reads or writes the caller's organization in Kaiten,
+with the caller's own credential. Kaiten's privacy policy is at
+[kaiten.sh/legal/privacy](https://kaiten.sh/legal/privacy). For questions and bugs, open a
+[GitHub issue](https://github.com/kaitencloud/mcp/issues) or ask in the
+[Kaiten community on Slack](https://kaiten.sh/slack); report a vulnerability as [SECURITY.md](./SECURITY.md)
+says.
 
 ## Design
 

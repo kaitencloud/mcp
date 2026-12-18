@@ -15,7 +15,7 @@ from kaitencloud.types import InstanceStatus
 from pydantic import Field
 
 from .. import ai_policy, sdk, shapes, views
-from . import READ, WRITE
+from . import ADD, READ, WRITE
 
 
 def _comparable(i: Any) -> dict:
@@ -63,7 +63,7 @@ async def _summary(inst: Any, *, ai_enabled: bool = False) -> dict:
 
 
 def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get a customer", annotations=READ)
     async def kaiten_get_customer(
         customer: Annotated[str, Field(description="Customer slug")],
     ) -> dict:
@@ -83,7 +83,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             "attention": {i.slug: r for i in snap.instances if (r := views.attention(snap, i))},
         }
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get an instance", annotations=READ)
     async def kaiten_get_instance(
         instance: Annotated[str, Field(description="Instance slug")],
         recent_events: Annotated[
@@ -113,7 +113,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             ]
         return out
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="List instances", annotations=READ)
     async def kaiten_list_instances(
         customer: Annotated[str | None, Field(description="Only this customer's instances")] = None,
         plan: Annotated[
@@ -193,7 +193,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
     if not writes:
         return
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save a customer", annotations=WRITE)
     async def kaiten_save_customer(
         customer: Annotated[
             str, Field(description="Customer slug. Created when it does not exist yet")
@@ -253,7 +253,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             "updated" if diff else "unchanged", "customer", shapes.customer(after), changes=diff
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Provision an instance", annotations={**ADD, "idempotentHint": False})
     async def kaiten_provision_instance(
         customer: Annotated[str, Field(description="Slug of the customer the instance belongs to")],
         name: Annotated[
@@ -340,7 +340,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             "created", "instance", await _summary(created, ai_enabled=ai_enabled), notes=notes
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Update an instance", annotations=WRITE)
     async def kaiten_update_instance(
         instance: Annotated[str, Field(description="Instance slug")],
         name: str | None = None,

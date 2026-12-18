@@ -234,6 +234,11 @@ class Tools:
             else functools.partial(_standalone_client, token_source)
         )
 
-    def tool(self, **settings: Any) -> Callable[[Callable[..., Awaitable[Any]]], Any]:
-        register = self.mcp.tool(**settings)
+    def tool(
+        self, *, title: str, annotations: dict[str, Any], **settings: Any
+    ) -> Callable[[Callable[..., Awaitable[Any]]], Any]:
+        # The title is in the annotations too, where clients of older MCP revisions read it.
+        register = self.mcp.tool(
+            title=title, annotations={**annotations, "title": title}, **settings
+        )
         return lambda tool: register(answering(tool, self.client))

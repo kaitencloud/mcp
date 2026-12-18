@@ -13,7 +13,7 @@ from fastmcp.exceptions import ToolError
 from pydantic import Field
 
 from .. import sdk, shapes, views
-from . import READ, WRITE
+from . import ADD, READ, WRITE
 
 
 def _component_spec(c: Any) -> tuple[str, str]:
@@ -26,7 +26,7 @@ def _component_spec(c: Any) -> tuple[str, str]:
 
 
 def register(mcp: FastMCP, *, writes: bool) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get deployments", annotations=READ)
     async def kaiten_get_deployments(
         deployment_zone: Annotated[
             str | None, Field(description="A zone slug, for its release and instances")
@@ -79,7 +79,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
     if not writes:
         return
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Create a release", annotations=ADD)
     async def kaiten_create_release(
         version: Annotated[str, Field(description="Release version, e.g. '2026.9.0'")],
         components: Annotated[
@@ -134,7 +134,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             "created", "release", shapes.release(await k.releases.get(created.slug)), notes=notes
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Deploy a release", annotations=WRITE)
     async def kaiten_deploy_release(
         deployment_zone: Annotated[str, Field(description="Deployment zone slug")],
         release: Annotated[
@@ -181,7 +181,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             affected_instances=affected or None,
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save a deployment zone", annotations=WRITE)
     async def kaiten_save_deployment_zone(
         deployment_zone: Annotated[
             str, Field(description="Zone slug. Created when it does not exist yet")

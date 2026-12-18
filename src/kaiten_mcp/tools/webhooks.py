@@ -33,7 +33,7 @@ from kaitencloud.webhooks import (
 from pydantic import Field
 
 from .. import sdk, shapes
-from . import DESTRUCTIVE, READ, WRITE
+from . import READ, WRITE
 
 
 # Every event Kaiten publishes: its type, which a subscription names; its name, which the audit trail
@@ -156,7 +156,8 @@ def _scrubbed(text: str | None, url: str) -> str | None:
 
 
 def _hook(h: dict) -> dict:
-    # Never the signing secret: it is shown once, by kaiten_save_webhook when it creates one.
+    # Never the signing secret: it is shown once, by kaiten_save_webhook when it creates one on a
+    # server that is not hosted.
     return shapes.drop_none(
         {
             "id": h["id"],
@@ -190,8 +191,24 @@ async def _webhook(webhook: str) -> dict:
     return match
 
 
-def register(mcp: FastMCP, *, writes: bool) -> None:
-    @mcp.tool(annotations=READ)
+SAVE_WEBHOOK = """\
+Create a webhook endpoint on Kaiten Cloud, or set the events of the one that already delivers to this URL.
+{secret} The answer shows the URL's scheme and host only, and the endpoint's id. An event type Kaiten does not
+publish is refused, with the closest ones. Kaiten counts the events delivered, not the endpoints, against the
+organization's monthly allowance. Scopes: write:webhooks."""
+ANSWER_SECRET = (
+    "A new endpoint's signing secret, which the receiver verifies every delivery with, is in the answer that "
+    "creates it, and in no other answer of this server: store it then."
+)
+# A hosted server handles no secret.
+CONSOLE_SECRET = (
+    "The signing secret, which the receiver verifies every delivery with, is read in the Kaiten console, "
+    "under Integrations, Webhooks."
+)
+
+
+def register(mcp: FastMCP, *, writes: bool, hosted: bool = False) -> None:
+    @mcp.tool(title="Get webhooks", annotations=READ)
     async def kaiten_get_webhooks(
         events: Annotated[
             str | None,
@@ -238,7 +255,11 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
     if not writes:
         return
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(
+        title="Save a webhook",
+        annotations={**WRITE, "openWorldHint": True},
+        description=SAVE_WEBHOOK.format(secret=CONSOLE_SECRET if hosted else ANSWER_SECRET),
+    )
     async def kaiten_save_webhook(
         url: Annotated[
             str,
@@ -257,12 +278,6 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             ),
         ],
     ) -> dict:
-        """Create a webhook endpoint on Kaiten Cloud, or set the events of the one that already delivers to this URL.
-        A new endpoint's signing secret, which the receiver verifies every delivery with, is in the answer that
-        creates it, and in no other answer of this server: store it then. The answer shows the URL's scheme and host
-        only, and the endpoint's id. An event type Kaiten does not publish is refused, with the closest ones. Kaiten
-        counts the events delivered, not the endpoints, against the organization's monthly allowance.
-        Scopes: write:webhooks."""
         types, notes = as_event_types(event_types)
         target = urlparse(url.strip())
         if target.scheme not in ("http", "https") or not target.netloc:
@@ -271,6 +286,9 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
         cur = next((h for h in hooks if h["url"] == url.strip()), None)
         if cur is None:
             created = await _call("POST", "webhooks", {"url": url.strip(), "eventTypes": types})
+            if hosted:
+                notes.insert(0, CONSOLE_SECRET)
+                return shapes.report("created", "webhook", _hook(created), notes=notes)
             # The create answer carries no secret: reading the endpoint is how the console shows it.
             try:
                 secret = created.get("signingSecret") or (
@@ -306,7 +324,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             notes=notes,
         )
 
-    @mcp.tool(annotations=DESTRUCTIVE)
+    @mcp.tool(title="Delete a webhook", annotations=WRITE)
     async def kaiten_delete_webhook(
         webhook: Annotated[
             str,

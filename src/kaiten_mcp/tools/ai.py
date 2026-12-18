@@ -20,7 +20,7 @@ from kaitencloud import NotFoundError
 from pydantic import Field
 
 from .. import ai_pricing, sdk, shapes
-from . import APPEND, DESTRUCTIVE, READ, WRITE
+from . import READ, WRITE
 
 RequestType = Literal["COMPLETION", "EMBEDDING", "IMAGE_GENERATION", "AUDIO", "VIDEO"]
 ModelStatus = Literal["ACTIVE", "DEPRECATED", "ARCHIVED"]
@@ -193,7 +193,7 @@ async def catalogue_model(sent: str) -> tuple[dict | None, list[str]]:
 
 
 def register(mcp: FastMCP, *, writes: bool) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get AI models", annotations=READ)
     async def kaiten_get_ai_models(
         model: str | None = None,
         status: ModelStatus | None = None,
@@ -213,7 +213,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             params=shapes.drop_none({"status": status, "cursor": cursor, "limit": limit}),
         )
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get AI conversion rules", annotations=READ)
     async def kaiten_get_ai_rules(
         license: str,
         entitlement: str | None = None,
@@ -230,7 +230,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             params["entitlementSlug"] = shapes.slug(entitlement, "entitlement")
         return {"license": license, "rules": await sdk.call_unwrapped("GET", path, params=params)}
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get AI usage history", annotations=READ)
     async def kaiten_get_ai_history(
         instance: str,
         entitlement: str,
@@ -291,7 +291,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             params=shapes.drop_none({**params, "cursor": cursor, "limit": limit}),
         )
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="List AI inferences", annotations=READ)
     async def kaiten_list_ai_inferences(
         instance: str | None = None,
         entitlement: str | None = None,
@@ -438,7 +438,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             }
         )
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Explain an AI charge", annotations=READ)
     async def kaiten_explain_ai_charge(
         instance: str,
         entitlement: str,
@@ -457,7 +457,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             **ai_pricing.explain(row),
         }
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get the AI rate card", annotations=READ)
     async def kaiten_get_ai_rate_card(
         license: str,
         entitlement: str,
@@ -553,7 +553,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
     if not writes:
         return
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save an AI model", annotations=WRITE)
     async def kaiten_save_ai_model(
         model: str,
         name: Annotated[str | None, Field(min_length=1, max_length=100)] = None,
@@ -602,7 +602,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
         after = await sdk.call_unwrapped("GET", path)
         return shapes.report("updated", "model", after, changes=shapes.changes(cur, after))
 
-    @mcp.tool(annotations=APPEND)
+    @mcp.tool(title="Save an AI conversion rule", annotations={**WRITE, "idempotentHint": False})
     async def kaiten_save_ai_rule(
         license: str,
         entitlement: str,
@@ -675,7 +675,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             ],
         )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Report AI usage", annotations=WRITE)
     async def kaiten_report_ai_usage(
         instance: str,
         entitlement: str,
@@ -781,7 +781,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             else None,
         )
 
-    @mcp.tool(annotations=DESTRUCTIVE)
+    @mcp.tool(title="Refund an AI inference", annotations={**WRITE, "idempotentHint": False})
     async def kaiten_refund_ai_inference(
         instance: str,
         entitlement: str,
@@ -911,7 +911,7 @@ def register(mcp: FastMCP, *, writes: bool) -> None:
             else None,
         )
 
-    @mcp.tool(annotations=DESTRUCTIVE)
+    @mcp.tool(title="Archive an AI conversion rule", annotations=WRITE)
     async def kaiten_archive_ai_rule(
         license: str,
         rule_id: str,

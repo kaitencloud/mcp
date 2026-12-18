@@ -10,12 +10,17 @@ Two ways to reach the server, and every client below supports at least one:
 
 Kaiten's gateway (port 6060) has no `/mcp` route: run the server next to it and call the server directly.
 
+Kaiten Cloud runs the server at `https://app.kaiten.sh/mcp`, in hosted mode, which keeps credentials out
+of the conversation: the README says which tools it leaves out, and the
+[documentation](https://docs.kaiten.sh/docs/mcp-server) how to connect a client to it.
+
 ## Getting a token
 
 A token belongs to a service account in your organization. In the console: **Integrations → Service
 Accounts**, create one (e.g. "MCP"), then **Generate Token** and copy it — it starts with `ksh_` and is
 shown once. Grant what the agent should be able to do: `read:*` for an agent that only looks, `read:*` and
-`write:*` for one that operates. An agent that already has access can issue one with `kaiten_issue_token`.
+`write:*` for one that operates. An agent that already has access can issue one with `kaiten_issue_token`, on
+a server you run yourself: the hosted server leaves that tool out.
 
 ## Claude Code
 

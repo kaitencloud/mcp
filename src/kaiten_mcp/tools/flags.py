@@ -241,7 +241,7 @@ async def evaluation_context(
 
 
 def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get feature flags", annotations=READ)
     async def kaiten_get_flags(
         flag: Annotated[
             str | None, Field(description="A flag slug, for its full definition")
@@ -265,7 +265,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
         flags = await k.feature_flags.list()
         return {"total": len(flags), "flags": [flag_summary(f) for f in flags]}
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Evaluate feature flags", annotations=READ)
     async def kaiten_evaluate_flags(
         customer: Annotated[
             str | None, Field(description="Evaluate as this customer (the targeting key)")
@@ -306,7 +306,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
             out[f["key"]] = row
         return {"context": ctx, "flags": out}
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Test a targeting rule", annotations=READ)
     async def kaiten_test_rule(
         rule: Annotated[
             str | None,
@@ -348,7 +348,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
     if not writes:
         return
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(title="Save a feature flag", annotations=WRITE)
     async def kaiten_save_flag(
         flag: Annotated[
             str,

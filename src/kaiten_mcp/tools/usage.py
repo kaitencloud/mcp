@@ -20,7 +20,7 @@ from kaitencloud.types import UsageBehavior
 from pydantic import Field
 
 from .. import ai_policy, sdk, shapes, views
-from . import APPEND, READ
+from . import READ, WRITE
 
 State = Literal["ok", "warning", "at_limit", "overage", "over", "unlimited"]
 
@@ -207,9 +207,9 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
         kaiten_get_usage.__doc__ = kaiten_get_usage.__doc__.replace(
             "metered (NUMBER and AI credit) entitlements", "metered NUMBER entitlements", 1
         )
-    mcp.tool(annotations=READ)(kaiten_get_usage)
+    mcp.tool(title="Get usage", annotations=READ)(kaiten_get_usage)
 
-    @mcp.tool(annotations=READ)
+    @mcp.tool(title="Get usage reports", annotations=READ)
     async def kaiten_get_usage_reports(
         instance: Annotated[str, Field(description="Instance slug")],
         entitlement: Annotated[str, Field(description="Metered entitlement slug")],
@@ -280,7 +280,7 @@ def register(mcp: FastMCP, *, writes: bool, ai_enabled: bool = False) -> None:
     if not writes:
         return
 
-    @mcp.tool(annotations=APPEND)
+    @mcp.tool(title="Report usage", annotations={**WRITE, "idempotentHint": False})
     async def kaiten_report_usage(
         instance: Annotated[str, Field(description="Instance slug")],
         entitlement: Annotated[str, Field(description="Metered entitlement slug")],

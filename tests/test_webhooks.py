@@ -8,9 +8,11 @@ import re
 
 import httpx
 import pytest
+from fastmcp import Client
 from kaitencloud.webhooks import WEBHOOK_EVENTS
 from test_tools import call, fresh_client, kaiten  # noqa: F401  -- fresh_client is autouse
 
+from kaiten_mcp.server import build
 from kaiten_mcp.tools.webhooks import EVENTS, masked
 
 WARNING = "com.kaiten.instance.entitlement.v1.usage_warning_threshold_reached"
@@ -139,6 +141,27 @@ async def test_a_new_endpoint_shows_its_secret_once():
     assert updated["status"] == "updated" and "signing_secret" not in updated["webhook"]
     assert updated["changes"]["event_types"]["from"] == [WARNING]
     assert len([r for r in seen if r.method == "POST"]) == 1
+
+
+async def test_a_hosted_server_never_shows_the_secret():
+    seen = cloud(
+        {
+            ("GET", "/webhooks"): [],
+            ("POST", "/webhooks"): (201, {**HOOK, "signingSecret": "whsec_inline"}),
+        }
+    )
+    async with Client(build(writes=True, hosted=True)) as c:
+        tool = next(t for t in await c.list_tools() if t.name == "kaiten_save_webhook")
+        result = await c.call_tool(
+            "kaiten_save_webhook", {"url": HOOK["url"], "event_types": [CREATED]}
+        )
+    out = result.structured_content
+    assert out["status"] == "created" and "signing_secret" not in out["webhook"]
+    assert "whsec_inline" not in json.dumps(out)
+    assert "Integrations, Webhooks" in out["notes"][0]
+    assert "Integrations, Webhooks" in tool.description
+    assert "in the answer that creates it" not in tool.description
+    assert [r.method for r in seen] == ["GET", "POST"]
 
 
 async def test_an_event_kaiten_does_not_publish_is_refused_before_any_call():
