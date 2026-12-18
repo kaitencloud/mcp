@@ -137,7 +137,7 @@ async def test_every_tool_a_skill_names_is_offered_by_the_hosted_server():
         found = set(re.findall(r"\bkaiten_[a-z_]+\b", path.read_text(encoding="utf-8")))
         assert found <= offered, f"{path.relative_to(ROOT)} names {sorted(found - offered)}"
         named |= found
-    assert len(SKILLS) == 4 and len(named) > 15
+    assert len(SKILLS) == 7 and len(named) > 15
 
 
 def words_outside_code(markdown: str) -> int:

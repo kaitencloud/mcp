@@ -27,9 +27,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **The Kaiten plugin, 0.1.0**, in `plugins/kaiten`: the hosted server and four skills,
-  `review-customer-attention`, `change-a-license`, `explain-feature-access` and `review-billing`, with a
-  manifest for Claude, one in the Agent Plugins format for ChatGPT and Codex, and one for Antigravity. The
+- **The Kaiten plugin, 0.1.0**, in `plugins/kaiten`: the hosted server and seven skills,
+  `review-customer-attention`, `change-a-license`, `explain-feature-access`, `review-billing`,
+  `onboard-a-customer`, `ship-a-release` and `run-a-beta`, with a manifest for Claude, one in the Agent Plugins format for ChatGPT and Codex, and one for Antigravity. The
   repository is its marketplace for Claude Code (`.claude-plugin/marketplace.json`) and Codex
   (`.agents/plugins/marketplace.json`); `gemini-extension.json` installs the server in Gemini CLI. A test
   keeps the manifests in step and fails when a skill names a tool the hosted server does not offer.

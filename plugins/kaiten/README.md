@@ -2,7 +2,7 @@
 
 Kaiten is the open-source control plane for B2B SaaS: what each customer bought, what they may use, how
 much they used and where it runs. This plugin connects an AI assistant to your organization on Kaiten
-Cloud through Kaiten's hosted MCP server, `https://app.kaiten.sh/mcp`, and adds four skills for work a
+Cloud through Kaiten's hosted MCP server, `https://app.kaiten.sh/mcp`, and adds seven skills for work a
 B2B SaaS team does every week.
 
 ## What it needs
@@ -15,7 +15,7 @@ token where the client cannot sign in. A self-hosted Kaiten runs the server itse
 
 - **The hosted MCP server**, declared by its address. The plugin holds no credential and runs no code
   on your machine.
-- **Four skills**, which tell the assistant how to do one job with the server's tools:
+- **Seven skills**, which tell the assistant how to do one job with the server's tools:
 
 | Skill | What it does |
 | --- | --- |
@@ -23,6 +23,9 @@ token where the client cannot sign in. A self-hosted Kaiten runs the server itse
 | `change-a-license` | Changes what a plan's License grants through a new draft version, checks it, publishes it and moves the Instances you name, after saying who is affected. |
 | `explain-feature-access` | Explains why a customer gets a feature or a flag variant, or does not, from the rules and grants that decide it. Reads only, unless you ask for a change. |
 | `review-billing` | Lists overdue invoices, those held or waiting for your accounting system, and what the next invoice of an Instance will contain. Reads only, unless you ask to record a payment. |
+| `onboard-a-customer` | Sets up a newly signed customer: the customer, its Instance on the License version you approved, in its deployment zone and with its term, and its subscription where billing is on, after a preview of what it will be billed. |
+| `ship-a-release` | Creates a Release from its component versions and records its deployment zone by zone, saying what each zone runs and which Instances it holds before and after. Kaiten records the deployment; your pipeline performs it. |
+| `run-a-beta` | Runs a feature's beta on one flag: invites Instances, opens it to customers who opt in, then to everyone, then releases it, checking the outcome for named Instances after each step. |
 
 ## Install it
 

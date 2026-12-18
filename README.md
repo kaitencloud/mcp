@@ -26,9 +26,9 @@ The [documentation](https://docs.kaiten.sh/docs/mcp-server) explains how to conn
 
 ## Install as a plugin
 
-[`plugins/kaiten`](./plugins/kaiten) packages the hosted server with four skills (reviewing the customers
-that need attention, changing a License, explaining feature access, reviewing billing) for Claude, Codex
-and Antigravity. This repository is its marketplace:
+[`plugins/kaiten`](./plugins/kaiten) packages the hosted server with seven skills (reviewing the customers
+that need attention, changing a License, explaining feature access, reviewing billing, onboarding a
+customer, shipping a release, running a beta) for Claude, Codex and Antigravity. This repository is its marketplace:
 
 ```bash
 claude plugin marketplace add kaitencloud/mcp && claude plugin install kaiten@kaiten   # Claude Code
@@ -254,7 +254,7 @@ credit caps, refunds and usage `units` use 12 digits and 6 places; a commit's `v
 
 ### Configure AI pricing
 
-This repository ships no skills or prompts, so the workflow lives here and in the tools' descriptions:
+No skill of the plugin covers AI pricing, so the workflow lives here and in the tools' descriptions:
 
 1. **Models.** `kaiten_save_ai_model` once per model your application calls, with the exact identifiers
    it sends as `model` in `external_ids`, and optionally USD vendor costs. A model the catalogue does not
