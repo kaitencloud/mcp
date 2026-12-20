@@ -1,0 +1,19 @@
+{
+  "name": "kaiten",
+  "displayName": "Kaiten",
+  "version": "0.1.0",
+  "description": "Kaiten's hosted MCP server: read and change the customers, Licenses, entitlements, usage, feature flags and billing of your Kaiten organization.",
+  "author": {
+    "name": "Kaiten",
+    "url": "https://kaiten.sh"
+  },
+  "homepage": "https://docs.kaiten.sh/docs/mcp-server",
+  "repository": "https://github.com/kaitencloud/mcp",
+  "license": "Apache-2.0",
+  "keywords": ["kaiten", "licensing", "entitlements", "usage", "feature-flags", "billing", "b2b-saas"],
+  "icon": "./assets/icon.png",
+  "documentationUrl": "https://docs.kaiten.sh/docs/mcp-server",
+  "supportUrl": "https://kaiten.sh/legal/support",
+  "privacyPolicyUrl": "https://kaiten.sh/legal/privacy",
+  "termsOfServiceUrl": "https://kaiten.sh/legal/terms"
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "kaiten": {
+      "type": "http",
+      "url": "https://app.kaiten.sh/mcp"
+    }
+  }
+}

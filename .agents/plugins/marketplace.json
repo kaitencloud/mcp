@@ -1,0 +1,20 @@
+{
+  "name": "kaiten",
+  "interface": {
+    "displayName": "Kaiten"
+  },
+  "plugins": [
+    {
+      "name": "kaiten",
+      "source": {
+        "source": "local",
+        "path": "./plugins/kaiten"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
