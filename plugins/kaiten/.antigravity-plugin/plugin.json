@@ -2,13 +2,13 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "kaiten",
   "displayName": "Kaiten",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Kaiten's hosted MCP server: read and change the customers, Licenses, entitlements, usage, feature flags and billing of your Kaiten organization.",
   "logo": "assets/icon.png",
   "suggestedPrompts": [
-    "Which customers need attention this month?",
-    "Why doesn't this customer get the analytics feature?",
-    "What will this customer's next invoice contain?"
+    "Give me an overview of our Kaiten organization.",
+    "Which customers are close to a usage limit?",
+    "Which License terms end in the next 30 days?"
   ],
   "author": {
     "name": "Kaiten",

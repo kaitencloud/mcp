@@ -29,8 +29,8 @@ token where the client cannot sign in. A self-hosted Kaiten runs the server itse
 
 ## Install it
 
-The plugin is not listed in any directory yet. Each client below installs it from this repository.
-What works today differs by client, because Kaiten Cloud's sign-in admits only the clients it knows.
+Each client below installs it from this repository. What works today differs by client, because Kaiten
+Cloud's sign-in admits only the clients it knows.
 
 ### Claude
 

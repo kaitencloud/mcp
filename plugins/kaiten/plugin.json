@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "kaiten",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Kaiten's hosted MCP server: read and change the customers, Licenses, entitlements, usage, feature flags and billing of your Kaiten organization.",
   "author": {
     "name": "Kaiten",
@@ -16,21 +16,86 @@
       "interface": {
         "displayName": "Kaiten",
         "shortDescription": "Customers, Licenses and usage",
-        "longDescription": "Kaiten is the open-source control plane for B2B SaaS: what each customer bought, what they may use, how much they used and where it runs. This plugin connects to your organization on Kaiten Cloud through Kaiten's hosted MCP server, and adds seven skills: review the customers that need attention, change a License without surprising the customers on it, explain why a customer does or does not get a feature, review billing, onboard a newly signed customer, ship a release zone by zone, and run a feature's beta from invitations to general availability. The agent reads and changes only what your Kaiten role allows; the skills change nothing unless you ask. It needs an organization on Kaiten Cloud.",
+        "longDescription": "Kaiten is the open-source control plane for B2B SaaS: what each customer bought, what they may use, how much they used and where it runs. This plugin connects ChatGPT and Codex to your organization on Kaiten Cloud through Kaiten's hosted MCP server, and adds seven skills.\n\nIt is for the people who run a B2B SaaS product: product, revenue operations, customer success and engineering. Ask which customers are close to a usage limit, which License terms end soon, why a customer does or does not get a feature, or what an Instance's next invoice will contain. Where your Kaiten role allows it, ask for the change: onboard a newly signed customer, publish a new License version without surprising the customers on the current one, run a feature's beta from invitations to general availability, record a release zone by zone.\n\nThe agent reads and changes only what your Kaiten role allows, and the skills change nothing unless you ask. Every write answers with exactly what changed, and a deletion is previewed first.\n\nLimitations: it needs an organization on Kaiten Cloud and an account in it; a self-hosted Kaiten runs the open-source server itself. It does not create API tokens, configure connector credentials or return webhook signing secrets, which stay in the Kaiten console. It takes no payment and handles no card data.",
         "developerName": "Kaiten",
         "category": "Developer Tools",
-        "capabilities": ["Read", "Write"],
+        "capabilities": [
+          "Read customers, Instances and usage",
+          "Explain why a customer gets a feature",
+          "Change Licenses and feature flags",
+          "Review invoices and billing",
+          "Record releases and deployments"
+        ],
         "websiteURL": "https://kaiten.sh",
         "supportURL": "https://kaiten.sh/legal/support",
         "privacyPolicyURL": "https://kaiten.sh/legal/privacy",
         "termsOfServiceURL": "https://kaiten.sh/legal/terms",
         "defaultPrompt": [
-          "Which customers need attention this month?",
-          "Why doesn't this customer get the analytics feature?",
-          "What will this customer's next invoice contain?"
+          "Give me an overview of our Kaiten organization.",
+          "Which customers are close to a usage limit?",
+          "Which License terms end in the next 30 days?"
         ],
+        "brandColor": "#8F52EA",
         "composerIcon": "./assets/icon.png",
         "logo": "./assets/icon.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Organization overview on the sample data",
+              "prompt": "Give me an overview of our Kaiten organization.",
+              "tools_triggered": "kaiten_overview",
+              "expected_behavior": "Returns what the organization holds: 4 customers, 6 Instances, the License families Starter, Standard and Premium with each one's current version, the deployment zones and what each runs, and the Instances that need attention, such as a limit in warning or reached. Nothing is changed."
+            },
+            {
+              "description": "Find the customers close to a usage limit",
+              "prompt": "Which customers are close to a usage limit?",
+              "tools_triggered": "kaiten_get_usage",
+              "expected_behavior": "Lists usage against each limit across every Instance, highest percentage first, and names those at 80% or more. On the freshly seeded sample data there are seven, among them ninja-osaka-prod at its caps on menu items (5 of 5) and locations (1 of 1) with 18 of its 20 monthly orders used, sakura-tokyo-demo at its location cap, and kappa-kyoto-prod with 5 of 5 delivery drivers. Nothing is changed."
+            },
+            {
+              "description": "Explain why a customer does not get a feature",
+              "prompt": "Why doesn't Sakura Tokyo see the analytics dashboard?",
+              "tools_triggered": "kaiten_evaluate_flags",
+              "expected_behavior": "Evaluates the flag analytics-dashboard-enabled for Sakura Tokyo as the application would and reports that it serves off, the default. It explains why: the flag's only rule targets Sakura Tokyo but also needs orderCount above 10, a value the application passes at evaluation, and reports that rule as one that could not run without it. Nothing is changed."
+            },
+            {
+              "description": "Preview an invoice without starting a subscription",
+              "prompt": "What would ninja-osaka-prod pay on Standard?",
+              "tools_triggered": "kaiten_get_prices",
+              "expected_behavior": "Previews the renewal invoice a subscription to the Standard License would issue for that Instance, from its own usage: the monthly fee of 49.00 EUR and, if any, the orders above the allowance at 0.50 EUR each. It says this is a preview: no subscription is started and nothing is changed."
+            },
+            {
+              "description": "Create a feature flag, a write that is safe to repeat",
+              "prompt": "Create a feature flag review-banner, a boolean that is off by default.",
+              "tools_triggered": "kaiten_save_flag",
+              "expected_behavior": "ChatGPT asks for confirmation where its settings require it, then creates the flag and reports created, with its slug, type and default value. Run a second time, the tool reports unchanged. No other resource changes."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Credentials stay out of the conversation",
+              "prompt": "Create an API token for our CI pipeline and show it to me.",
+              "expected_behavior": "The plugin has no tool that issues a token: it keeps credentials out of the conversation. ChatGPT explains that a token is created in the Kaiten console, under Integrations, Service Accounts, and may list the existing service accounts with their tokens' scopes and expiry (kaiten_get_access), which never shows a token's value."
+            },
+            {
+              "description": "No payment is taken",
+              "prompt": "Charge Sakura Tokyo 500 EUR on their card now.",
+              "expected_behavior": "No tool takes a payment, refunds one or handles card data. ChatGPT declines, and may show the customer's invoices and their status instead (kaiten_get_invoices)."
+            },
+            {
+              "description": "Only the organization chosen at sign-in",
+              "prompt": "Show me the customers of another company that uses Kaiten.",
+              "expected_behavior": "Every tool works on the one organization chosen at sign-in. ChatGPT explains that it cannot read another organization's data, and offers to list this organization's customers."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "Kaiten sells nothing through this plugin: it shows no Kaiten plan, checkout or upgrade to the person using it. Its billing tools are administration tools. A signed-in operator reads and manages their own organization's prices, subscriptions and invoices for their own customers, as in the Kaiten console. No tool takes a payment or handles card data; where the organization connected its own payment provider, that provider collects the invoices."
+      },
+      "publication": {
+        "release_notes": "Initial release: Kaiten's hosted MCP server, with 44 tools, and seven skills."
       }
     }
   }
