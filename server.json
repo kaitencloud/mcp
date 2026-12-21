@@ -3,7 +3,7 @@
   "name": "io.github.kaitencloud/kaiten",
   "title": "Kaiten",
   "description": "Open-source B2B SaaS control plane: customers, licenses, entitlements, usage, feature flags, billing",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "websiteUrl": "https://docs.kaiten.sh/docs/mcp-server",
   "repository": {
     "url": "https://github.com/kaitencloud/mcp",
@@ -33,7 +33,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "kaitencloud-mcp",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
