@@ -32,6 +32,7 @@ def load(path: Path) -> dict:
 CLAUDE = load(PLUGIN / ".claude-plugin" / "plugin.json")
 PORTABLE = load(PLUGIN / "plugin.json")  # Agent Plugins: ChatGPT and Codex
 OPENAI = PORTABLE["extensions"]["com.openai"]["interface"]
+REVIEW = PORTABLE["extensions"]["com.openai"]["review"]
 ANTIGRAVITY = load(PLUGIN / ".antigravity-plugin" / "plugin.json")
 GEMINI = load(ROOT / "gemini-extension.json")
 MANIFESTS = {"claude": CLAUDE, "portable": PORTABLE, "antigravity": ANTIGRAVITY, "gemini": GEMINI}
@@ -71,8 +72,12 @@ def test_the_plugin_is_shown_as_kaiten_and_named_after_no_one_else():
 
 
 def test_the_listing_text_fits_the_directories_limits():
+    assert len(OPENAI["displayName"]) <= 30
     assert len(OPENAI["shortDescription"]) <= 30
     assert len(OPENAI["longDescription"]) <= 4000
+    assert 1 <= len(OPENAI["capabilities"]) <= 20
+    assert all(len(capability) <= 120 for capability in OPENAI["capabilities"])
+    assert len(set(OPENAI["defaultPrompt"])) == len(OPENAI["defaultPrompt"])
     assert OPENAI["defaultPrompt"] == ANTIGRAVITY["suggestedPrompts"]
     assert 1 <= len(OPENAI["defaultPrompt"]) <= 3
     assert all(len(prompt) <= 128 for prompt in OPENAI["defaultPrompt"])
@@ -100,9 +105,24 @@ def test_every_server_entry_is_the_hosted_server_of_server_json():
     for servers in (claude, portable, antigravity, gemini):
         assert list(servers) == ["kaiten"]
     assert claude["kaiten"] == {"type": "http", "url": REMOTE["url"]}
-    assert portable["kaiten"] == {"type": "streamable-http", "url": REMOTE["url"]}
+    # OpenAI's directory reads how the server signs people in from the portable entry itself.
+    assert set(portable["kaiten"]) == {"type", "url", "extensions"}
+    assert portable["kaiten"]["type"] == "streamable-http"
+    assert portable["kaiten"]["url"] == REMOTE["url"]
     assert antigravity["kaiten"]["serverUrl"] == REMOTE["url"]
     assert gemini["kaiten"]["httpUrl"] == REMOTE["url"]
+
+
+def test_the_portable_entry_says_how_the_hosted_server_signs_people_in():
+    # The hosted server has no dynamic client registration: a client is known by its metadata document.
+    extensions = load(PLUGIN / "mcp.json")["mcpServers"]["kaiten"]["extensions"]
+    assert list(extensions) == ["com.openai"]
+    auth = extensions["com.openai"]["auth"]
+    assert set(auth) == {"type", "authorizationUrl", "tokenUrl", "client"}
+    assert auth["type"] == "oauth" and auth["client"] == {"mode": "cimd"}
+    authorize, token = auth["authorizationUrl"], auth["tokenUrl"]
+    assert authorize.startswith("https://") and token.startswith("https://")
+    assert authorize.split("/")[2] == token.split("/")[2]
 
 
 def test_no_file_holds_a_credential():
@@ -138,6 +158,28 @@ async def test_every_tool_a_skill_names_is_offered_by_the_hosted_server():
         assert found <= offered, f"{path.relative_to(ROOT)} names {sorted(found - offered)}"
         named |= found
     assert len(SKILLS) == 7 and len(named) > 15
+
+
+async def test_the_review_cases_are_complete_and_name_tools_the_hosted_server_offers():
+    # OpenAI's first review of a plugin with a server takes exactly five positive and three negative cases.
+    positive, negative = REVIEW["test_cases"]["positive"], REVIEW["test_cases"]["negative"]
+    assert len(positive) == 5 and len(negative) == 3
+    async with Client(build(hosted=True, writes=True)) as client:
+        offered = {tool.name for tool in await client.list_tools()}
+    for case in positive:
+        assert set(case) == {"description", "prompt", "tools_triggered", "expected_behavior"}
+        assert all(case.values())
+        assert set(re.split(r",\s*", case["tools_triggered"])) <= offered, case["description"]
+    for case in negative:
+        assert set(case) == {"description", "prompt", "expected_behavior"} and all(case.values())
+    for case in [*positive, *negative]:
+        named = set(re.findall(r"\bkaiten_[a-z_]+\b", case["expected_behavior"]))
+        assert named <= offered, case["description"]
+    prompts = [case["prompt"] for case in [*positive, *negative]]
+    assert len(set(prompts)) == len(prompts)
+    # The plugin sells nothing, and no reviewer's access is written in a public file.
+    assert REVIEW["commerce"] is False and REVIEW["commerce_description"]
+    assert not {"test_credentials", "reviewer_instructions"} & set(REVIEW)
 
 
 def words_outside_code(markdown: str) -> int:

@@ -3,7 +3,17 @@
   "mcpServers": {
     "kaiten": {
       "type": "streamable-http",
-      "url": "https://app.kaiten.sh/mcp"
+      "url": "https://app.kaiten.sh/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://clerk.kaiten.sh/oauth/authorize",
+            "tokenUrl": "https://clerk.kaiten.sh/oauth/token",
+            "client": { "mode": "cimd" }
+          }
+        }
+      }
     }
   }
 }

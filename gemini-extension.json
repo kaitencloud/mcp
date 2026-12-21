@@ -1,6 +1,6 @@
 {
   "name": "kaiten",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Kaiten's hosted MCP server: read and change the customers, Licenses, entitlements, usage, feature flags and billing of your Kaiten organization.",
   "mcpServers": {
     "kaiten": {

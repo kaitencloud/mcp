@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The Kaiten plugin, 0.2.0**, carries what OpenAI's plugin directory reads from the package. Its
+  `mcp.json` states how the hosted server signs people in (OAuth, with the client's own metadata document
+  as its identity), and its `plugin.json` holds the review material: five test cases the plugin answers
+  and three it declines, on the Kaiten Sushi Shop sample data, and the statement that the plugin sells
+  nothing. The listing says who the plugin is for and what it leaves to the Kaiten console, names five
+  capabilities, and its three starter prompts, shared with Antigravity's manifest, no longer need a
+  customer's name. The plugin's README no longer says that no directory lists it. The server is unchanged.
+
 ## [0.8.1] - 2026-12-21
 
 Dependency upgrades that close the open security advisories, in the package and in the container image.
