@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-21
+
+Dependency upgrades that close the open security advisories, in the package and in the container image.
+The server's tools and behaviour are unchanged: it still has 46 tools, 20 of them reads, and the hosted
+server 44.
+
+### Security
+
+- `fastmcp` and `fastmcp-slim` 4.1.0 → 4.2.10: component authorization skipped on direct calls after a
+  transform, and OAuth client-credentials providers not bound to their issuer. The server uses neither
+  component authorization, transforms nor FastMCP's OAuth client. The package now requires `fastmcp`
+  4.1.2 or later.
+- `cryptography` 46.0.4 → 51.0.1: a Bleichenbacher oracle in PKCS#7 decryption, X.509 name-constraint and
+  path-building flaws, a subgroup attack on SECT curves, a buffer overflow with non-contiguous buffers,
+  and the OpenSSL bundled in its wheels.
+- `opentelemetry-api` 1.39.1 → 1.46.2: unbounded `tracestate` and quadratic-time `traceparent` parsing.
+  The package now requires `opentelemetry-api` 1.45.2 or later, since the server reads the trace context
+  a client sends with each request.
+- `urllib3` 2.6.3 → 2.8.1: unbounded chunk-size lines, an infinite loop in chunked deflate streaming,
+  ignored HTTPS proxy TLS settings, decompression-bomb safeguards bypassed, and sensitive headers forwarded
+  across origins on redirects.
+- `requests` 2.32.5 → 2.34.2: insecure temporary file reuse in `extract_zipped_paths()`.
+- `dnspython` 2.8.0 → 2.9.2: excessive memory and CPU use when parsing names.
+- `joserfc` 1.7.5 → 1.8.0: the compact JWS size guard allocated attacker-controlled segments first.
+- `pydantic-settings` 2.12.0 → 2.16.4: nested secrets followed symlinks outside `secrets_dir`.
+- `python-dotenv` 1.2.1 → 1.2.4: `set_key` followed symlinks and could overwrite another file.
+- `Pygments` 2.19.2 → 2.21.0: a regular expression denial of service when matching GUIDs.
+
+### Fixed
+
+- The release workflow's step that publishes `server.json` to the MCP Registry named a tag of
+  `sigstore/cosign-installer` that does not exist, so the step did not run for 0.8.0 and that version is not
+  in the registry. It now names the commit of the action's v4.1.2.
+
 ## [0.8.0] - 2026-12-20
 
 The hosted server keeps credentials out of the conversation and offers 44 tools; a server you run yourself
@@ -265,7 +299,8 @@ of the Kaiten API into a tool of its own, which was never released.
 - The package on PyPI, [`kaitencloud-mcp`](https://pypi.org/project/kaitencloud-mcp/), and the image
   `ghcr.io/kaitencloud/kaiten-mcp`.
 
-[Unreleased]: https://github.com/kaitencloud/mcp/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/kaitencloud/mcp/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/kaitencloud/mcp/releases/tag/v0.8.1
 [0.8.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.8.0
 [0.7.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.7.0
 [0.6.0]: https://github.com/kaitencloud/mcp/releases/tag/v0.6.0
